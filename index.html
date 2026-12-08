@@ -675,7 +675,7 @@ function storageOK(){
 const OUT_KEY='salon_outbox_v1';
 const SNAP_KEY='salon_synced_v1';
 let SYNC_READY=false;   /* بيفتح بعد أول تشغيل، عشان ترقية البيانات القديمة ما تدخلش الطابور */
-const COL_AR={branches:'الفروع',employees:'الموظفات',services:'الخدمات',tickets:'الفواتير',
+const COL_AR={branches:'الفروع',employees:'الموظفات',wages:'الأجور',services:'الخدمات',tickets:'الفواتير',
   expenses:'المصاريف',ledger:'السلف والخصومات',products:'المخزون',stockmoves:'حركات المخزون',users:'المستخدمين'};
 function _lsGet(k){try{var v=localStorage.getItem(k);return v?JSON.parse(v):null;}catch(e){return null;}}
 function _lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
@@ -693,6 +693,7 @@ function recLabel(e){
   if(e.col==='employees')return 'موظفة'+(d.name?(' · '+d.name):'');
   if(e.col==='products')return 'صنف'+(d.name?(' · '+d.name):'');
   if(e.col==='stockmoves')return 'حركة مخزون';
+  if(e.col==='wages')return 'أجر موظفة';
   if(e.col==='ledger')return 'حركة سلف/خصم';
   return COL_AR[e.col]||e.col;
 }
@@ -715,6 +716,7 @@ function captureChanges(){
     (db[col]||[]).forEach(function(r){if(r&&r.id){map[r.id]=_stamp(r);list[r.id]=r;}});
     cur[col]=map;
     if(firstRun)return;
+    if(db.sample&&col==='wages')return;
     var pm=prev[col]||{};
     Object.keys(map).forEach(function(id){if(map[id]!==pm[id])enqueueWrite(col,id,'set',list[id]);});
     Object.keys(pm).forEach(function(id){if(!(id in map))enqueueWrite(col,id,'delete',null);});
@@ -924,6 +926,7 @@ function listenCol(col){
       save();
     }catch(e){}
     applyingRemote=false;
+    if(col==='employees'&&session&&session.isOwner&&migrateWagesV15())save();
     render();
   },function(err){FB.failed='listen:'+col;});
   FB.listeners.push(un);
@@ -946,9 +949,9 @@ function startListeners(){
   if(!FB.ready||!FB.db||!FB.user||!session)return;
   stopListeners();
   COLLECTIONS.forEach(function(col){
-    if(col==='users'){
-      if(!session.isOwner)return;
-    }
+    /* الأجور والسلف وحسابات المستخدمين لصاحب المحل فقط.
+       موظف الفرع ما بيعملش اشتراك عليها أصلًا، فما يظهرش خطأ صلاحيات. */
+    if((col==='users'||col==='wages'||col==='ledger')&&!session.isOwner)return;
     listenCol(col);
   });
   listenConfig();
@@ -969,6 +972,10 @@ function scopeLocalToSession(){
     });
     if(dropped){db[col]=keep;touched=true;}
   });
+  ['wages','ledger'].forEach(function(col){
+    var keep=(db[col]||[]).filter(function(r){return r&&hasPending(col,r.id);});
+    if(keep.length!==(db[col]||[]).length){db[col]=keep;touched=true;}
+  });
   if(db.users){
     var ku=db.users.filter(function(x){return x.id===session.id||hasPending('users',x.id);});
     if(ku.length!==db.users.length){db.users=ku;touched=true;}
@@ -978,6 +985,7 @@ function scopeLocalToSession(){
 function applySession(u,online){
   session={id:u.id,name:u.name,isOwner:!!u.isOwner,perms:u.perms||{},branchId:u.branchId||null};
   try{scopeLocalToSession();}catch(e){}
+  try{if(u.isOwner&&migrateWagesV15())save();}catch(e){}
   var list=db.users=db.users||[];
   var i=-1;
   for(var k=0;k<list.length;k++){if(list[k]&&list[k].id===u.id){i=k;break;}}
@@ -1202,7 +1210,7 @@ async function flushNow(){
 }
 function seedLocalToServer(){
   var n=0;
-  var demoCols={tickets:1,expenses:1,ledger:1};
+  var demoCols={tickets:1,expenses:1,ledger:1,wages:1};
   COLLECTIONS.forEach(function(col){
     if(db.sample&&demoCols[col])return;   /* البيانات التجريبية مش بتترفع للسيرفر */
     (db[col]||[]).forEach(function(r){if(r&&r.id){enqueueWrite(col,r.id,'set',r);n++;}});
@@ -1301,7 +1309,9 @@ function buildSample(){
   const now0=Date.now();
   const services=SEED_SERVICES.map((s,i)=>({id:'s'+(i+1),name:s[0],price:s[1],cat:s[2],updatedAt:now0}));
   const branches=SEED_BRANCHES.map(b=>({id:b[0],name:b[1],updatedAt:now0}));
-  const employees=SEED_EMPLOYEES.map(e=>({id:e[0],name:e[1],pct:e[2],branchId:e[3],updatedAt:now0}));
+  const employees=SEED_EMPLOYEES.map(e=>({id:e[0],name:e[1],branchId:e[3],updatedAt:now0}));
+  const wages=SEED_EMPLOYEES.map(e=>({id:e[0],salary:0,pct:e[2],payMode:'commission',payFrom:monthKeyOf(0),
+    payHist:[{m:monthKeyOf(0),mode:'commission',salary:0,pct:e[2]}],updatedAt:now0}));
   const now=new Date();
   const y=now.getFullYear(), mo=now.getMonth(), today=now.getDate();
   const tickets=[];
@@ -1352,11 +1362,11 @@ function buildSample(){
     {id:'x7',ts:new Date(y,mo,6,14,0).getTime(),branchId:'b1',cat:'ضيافة',amount:450,note:'شاي وقهوة للعميلات',updatedAt:now0}
   ];
   const ledger=[
-    {id:'l1',ts:new Date(y,mo,2,18,0).getTime(),empId:'e1',type:'advance',amount:500,note:'سلفة',updatedAt:now0},
-    {id:'l2',ts:new Date(y,mo,4,17,0).getTime(),empId:'e2',type:'advance',amount:400,note:'سلفة',updatedAt:now0},
-    {id:'l3',ts:new Date(y,mo,5,19,0).getTime(),empId:'e3',type:'deduct',amount:100,note:'تأخير',updatedAt:now0},
-    {id:'l4',ts:new Date(y,mo,3,17,30).getTime(),empId:'e6',type:'advance',amount:300,note:'سلفة',updatedAt:now0},
-    {id:'l5',ts:new Date(y,mo,6,18,30).getTime(),empId:'e8',type:'deduct',amount:150,note:'غياب',updatedAt:now0}
+    {id:'l1',ts:new Date(y,mo,2,18,0).getTime(),empId:'e1',branchId:'b1',type:'advance',amount:500,note:'سلفة',updatedAt:now0},
+    {id:'l2',ts:new Date(y,mo,4,17,0).getTime(),empId:'e2',branchId:'b1',type:'advance',amount:400,note:'سلفة',updatedAt:now0},
+    {id:'l3',ts:new Date(y,mo,5,19,0).getTime(),empId:'e3',branchId:'b1',type:'deduct',amount:100,note:'تأخير',updatedAt:now0},
+    {id:'l4',ts:new Date(y,mo,3,17,30).getTime(),empId:'e6',branchId:'b2',type:'advance',amount:300,note:'سلفة',updatedAt:now0},
+    {id:'l5',ts:new Date(y,mo,6,18,30).getTime(),empId:'e8',branchId:'b2',type:'deduct',amount:150,note:'غياب',updatedAt:now0}
   ];
   const products=[
     {id:'p1',name:'شامبو كيراتين 1 لتر',cat:'منتجات',branchId:'b1',cost:38,price:75,qty:6,min:3,updatedAt:now0},
@@ -1375,7 +1385,7 @@ function buildSample(){
   return {
     v:3,sample:true,
     config:{salon:DEFAULT_SALON,salonEn:DEFAULT_SALON_EN,cats:SEED_CATS.slice(),vatPct:5,vatMode:'inclusive',updatedAt:now0},
-    branches:branches,services:services,employees:employees,
+    branches:branches,services:services,employees:employees,wages:wages,
     tickets:tickets,expenses:expenses,ledger:ledger,
     products:products,stockmoves:[]
   };
@@ -1719,22 +1729,34 @@ function monthKeyOf(off){
   const n=new Date(),d=new Date(n.getFullYear(),n.getMonth()+(off||0),1);
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
 }
+/* v15: الأجر (المرتب والعمولة وتاريخ المرتب) خرج من مستند الموظفة إلى مجموعة
+   wages مستقلة، يقرأها صاحب المحل فقط. مستند الموظفة بقى اسم وفرع وبس. */
+function wageOf(empId){
+  const w=(db.wages||[]).find(function(x){return x&&x.id===empId;});
+  return w||null;
+}
+function wageRec(e){
+  if(!e)return null;
+  return wageOf(e.id)||e;   /* e احتياطي للبيانات القديمة قبل الترحيل */
+}
 function payHist(e){
-  let h=(e&&Array.isArray(e.payHist))?e.payHist.slice():[];
+  const w=wageRec(e)||{};
+  let h=(Array.isArray(w.payHist))?w.payHist.slice():[];
   h=h.filter(function(x){return x&&/^\d{4}-\d{2}$/.test(String(x.m||''));});
   if(!h.length){
-    const m=(e&&/^\d{4}-\d{2}$/.test(String(e.payFrom||'')))?e.payFrom:monthKeyOf(0);
-    h=[{m:m,mode:(e&&e.payMode)||'commission',salary:Number(e&&e.salary)||0,pct:Number(e&&e.pct)||0}];
+    const m=(/^\d{4}-\d{2}$/.test(String(w.payFrom||'')))?w.payFrom:monthKeyOf(0);
+    h=[{m:m,mode:w.payMode||'commission',salary:Number(w.salary)||0,pct:Number(w.pct)||0}];
   }
   return h.sort(function(a,b){return a.m<b.m?-1:(a.m>b.m?1:0);});
 }
 function payAt(e,off){
+  const w=wageRec(e)||{};
   const key=monthKeyOf(off);
   let cur=null;
   payHist(e).forEach(function(x){if(x.m<=key)cur=x;});
-  if(!cur)return {mode:'commission',salary:0,pct:Number(e&&e.pct)||0};
+  if(!cur)return {mode:'commission',salary:0,pct:Number(w.pct)||0};
   return {mode:cur.mode||'commission',salary:Number(cur.salary)||0,
-    pct:(cur.pct==null?(Number(e&&e.pct)||0):Number(cur.pct)||0)};
+    pct:(cur.pct==null?(Number(w.pct)||0):Number(cur.pct)||0)};
 }
 function paySalary(e,off){
   const q=payAt(e,off);
@@ -1955,7 +1977,7 @@ function viewCashier(){
     '<div class="sec-title">من قامت بأداء الخدمة؟</div>'+
     '<div class="emp-grid">'+emps.map(e=>
       '<button class="emp-btn '+(e.id===selEmp?'on':'')+'" data-act="selEmp" data-id="'+e.id+'">'+
-      '<span class="nm">'+esc(e.name)+'</span><span class="pc">'+e.pct+'%</span></button>').join('')+'</div>'+
+      '<span class="nm">'+esc(e.name)+'</span>'+(isOwner()?'<span class="pc">'+(Number(payAt(e,0).pct)||0)+'%</span>':'')+'</button>').join('')+'</div>'+
     '<div class="hscroll" style="margin-bottom:4px">'+
       '<button class="chip '+(cashMode==='svc'?'on':'')+'" data-act="cashMode" data-id="svc">الخدمات</button>'+
       '<button class="chip '+(cashMode==='prod'?'on':'')+'" data-act="cashMode" data-id="prod">المنتجات</button>'+
@@ -2076,23 +2098,29 @@ function viewEmployees(){
   const sections=list.map(b=>{
     const emps=empsOf(b.id);
     return '<div class="branch-head"><span>'+esc(b.name)+'</span>'+
-      '<button class="btn small" data-act="newEmp" data-id="'+b.id+'">+ موظفة</button></div>'+
+      (isOwner()?'<button class="btn small" data-act="newEmp" data-id="'+b.id+'">+ موظفة</button>':'')+'</div>'+
       (emps.length?emps.map(e=>empCard(e)).join(''):'<div class="empty">لا توجد موظفات في هذا الفرع</div>');
   }).join('');
   return '<div class="page-head"><h1>الموظفات</h1><span class="tag">'+db.employees.length+' موظفة</span></div>'+
     branchChips(true)+
+    (isOwner()?'':'<div class="hint">الأجر والسلف لا تظهر إلا لصاحب المحل.</div>')+
     '<div class="hint">حسابات شهر '+monthLabel(0)+'</div>'+sections;
 }
 function empCard(e){
   const m=empMoney(e.id,0);
-  const sub=branchName(e.branchId)+' · '+payTxt(m.mode,m.pct,m.salary);
-  return '<div class="card">'+
+  const own=isOwner();
+  const sub=branchName(e.branchId)+(own?' · '+payTxt(m.mode,m.pct,m.salary):'');
+  const head='<div class="card">'+
     '<div class="emp-top"><div class="avatar">'+esc(e.name.slice(0,1))+'</div>'+
       '<div style="flex:1"><div class="emp-name">'+esc(e.name)+'</div>'+
       '<div class="muted sm">'+esc(sub)+'</div></div>'+
-      '<button class="icon-btn" data-act="editEmp" data-id="'+e.id+'">✎</button></div>'+
+      (own?'<button class="icon-btn" data-act="editEmp" data-id="'+e.id+'">✎</button>':'')+'</div>'+
+    '<div class="kv"><span>عدد الخدمات</span><b>'+m.qty+' خدمة</b></div>';
+  if(!own){
+    return head+'</div>';
+  }
+  return head+
     '<div class="kv"><span>عمل الشهر</span><b>'+egp(m.revenue)+'</b></div>'+
-    '<div class="kv"><span>عدد الخدمات</span><b>'+m.qty+' خدمة</b></div>'+
     (m.mode!=='commission'?'<div class="kv"><span>المرتب الشهري</span><b class="green">'+egp(m.salary)+'</b></div>':'')+
     (m.mode!=='salary'?'<div class="kv"><span>العمولة ('+m.pct+'%)</span><b class="green">'+egp(m.commission)+'</b></div>':'')+
     '<div class="kv"><span>السلف</span><b class="red">− '+egp(m.advances)+'</b></div>'+
@@ -2117,28 +2145,28 @@ function empCard(e){
 function empSheet(id,presetBranch){
   const e=id?empById(id):null;
   const cur=e?e.branchId:(presetBranch||currentBranch());
-  const pay=e?payAt(e,0):{mode:'commission',salary:0};
+  const pay=e?payAt(e,0):{mode:'commission',salary:0,pct:0};
   const thisMonth=monthKeyOf(0);
   const fromMonth=thisMonth;
+  const payBlock=!isOwner()?'':(
+    '<div class="two">'+
+      '<div class="field"><label>نسبة العمولة %</label><input class="input" id="empPct" type="number" inputmode="decimal" min="0" max="100" value="'+(e?pay.pct:'')+'" placeholder="40"></div>'+
+      '<div class="field"><label>طريقة الأجر</label><select class="input" id="empPayMode">'+
+        PAY_MODES.map(function(x){return '<option value="'+x[0]+'" '+(pay.mode===x[0]?'selected':'')+'>'+x[1]+'</option>';}).join('')+
+      '</select></div>'+
+    '</div>'+
+    '<div class="field"><label>المرتب الشهري (د.إ) — لو طريقة الأجر فيها مرتب</label>'+
+      '<input class="input" id="empSalary" type="number" inputmode="decimal" min="0" value="'+(pay.salary||'')+'" placeholder="4000"></div>'+
+    '<div class="field"><label>المرتب يسري من شهر</label><select class="input" id="empPayFrom">'+monthOptions(fromMonth)+'</select></div>'+
+    '<div class="muted sm" style="margin-bottom:9px">بيانات الأجر لا تظهر لأي مستخدم غير صاحب المحل. تبقى الأشهر السابقة بحسابها القديم، ويسري التغيير من الشهر الذي تختاره.</div>'
+  );
   openSheet('emp',
     sheetHead(e?'تعديل موظفة':'موظفة جديدة')+
     '<div class="field"><label>الاسم</label><input class="input" id="empName" value="'+esc(e?e.name:'')+'" placeholder="اسم الموظفة"></div>'+
-    '<div class="two">'+
-      '<div class="field"><label>الفرع</label><select class="input" id="empBranch">'+
-        db.branches.map(b=>'<option value="'+b.id+'" '+(b.id===cur?'selected':'')+'>'+esc(b.name)+'</option>').join('')+
-      '</select></div>'+
-      '<div class="field"><label>نسبة العمولة %</label><input class="input" id="empPct" type="number" inputmode="decimal" min="0" max="100" value="'+(e?pay.pct:'')+'" placeholder="40"></div>'+
-    '</div>'+
-    '<div class="sec-title" style="margin-top:4px">طريقة الأجر</div>'+
-    '<div class="paypick">'+
-      PAY_MODES.map(function(x){
-        return '<button class="payopt '+(pay.mode===x[0]?'on':'')+'" data-act="empPayMode" data-mode="'+x[0]+'">'+x[1]+'</button>';
-      }).join('')+
-    '</div>'+
-    '<div class="field" id="salaryField" style="'+(pay.mode==='commission'?'display:none':'')+'"><label>المرتب الشهري (د.إ)</label>'+
-      '<input class="input" id="empSalary" type="number" inputmode="decimal" min="0" value="'+(pay.salary||'')+'" placeholder="4000"></div>'+
-    '<div class="field"><label>المرتب يسري من شهر</label><select class="input" id="empPayFrom">'+monthOptions(fromMonth)+'</select></div>'+
-    '<div class="muted sm" style="margin-bottom:9px">تبقى الأشهر السابقة بحسابها القديم، ويسري التغيير من الشهر الذي تختاره.</div>'+
+    '<div class="field"><label>الفرع</label><select class="input" id="empBranch">'+
+      db.branches.map(b=>'<option value="'+b.id+'" '+(b.id===cur?'selected':'')+'>'+esc(b.name)+'</option>').join('')+
+    '</select></div>'+
+    payBlock+
     '<button class="btn primary wide" data-act="saveEmp" data-id="'+(e?e.id:'')+'">حفظ</button>'+
     (e&&db.employees.length>1?'<button class="btn danger wide" style="margin-top:9px" data-act="delEmp" data-id="'+e.id+'">مسح الموظفة</button>':'')
   );
@@ -2199,7 +2227,7 @@ function viewExpenses(){
       '<div class="stat purple"><span>مصاريف اليوم</span><b>'+fmt(d.expensesTotal)+'</b></div>'+
       '<div class="stat"><span>عدد الحركات</span><b>'+list.length+'</b></div>'+
     '</div>'+
-    '<div class="kv" style="margin-top:10px"><span>صافي الشهر بعد المصاريف</span><b class="'+((m.net>=0)?'green':'red')+'">'+egp(m.net)+'</b></div>'+
+    (isOwner()?'<div class="kv" style="margin-top:10px"><span>صافي الشهر بعد المصاريف</span><b class="'+((m.net>=0)?'green':'red')+'">'+egp(m.net)+'</b></div>':'')+
     '</div>'+
     '<div class="card"><div class="card-h">مصروف جديد</div>'+
       '<div class="two">'+
@@ -2431,6 +2459,7 @@ function viewReports(){
   const svcList=Object.keys(m.bySvc).map(k=>({name:k,qty:m.bySvc[k].qty,revenue:m.bySvc[k].revenue}))
     .sort((a,b)=>b.revenue-a.revenue);
   const topSvc=svcList[0];
+  const own=isOwner();
   const emps=empsOf(branchSel);
   const empRows=emps.map(e=>{
     const s=m.byEmp[e.id]||{qty:0,revenue:0};
@@ -2461,7 +2490,8 @@ function viewReports(){
     '<div class="stats3">'+
       '<div class="stat rev"><span>إيراد</span><b>'+fmt(d.revenue)+'</b></div>'+
       '<div class="stat exp"><span>مصاريف</span><b>'+fmt(d.expensesOp)+'</b></div>'+
-      '<div class="stat net"><span>صافي</span><b>'+fmt(d.net)+'</b></div>'+
+      (own?'<div class="stat net"><span>صافي</span><b>'+fmt(d.net)+'</b></div>'
+        :'<div class="stat net"><span>فواتير</span><b>'+d.count+'</b></div>')+
     '</div>'+
     '<div class="muted sm" style="margin-top:9px">'+ticketsWord(d.count)+' · متوسط الفاتورة '+egp(Math.round(d.avg))+'</div>'+
   '</div>'+
@@ -2470,22 +2500,22 @@ function viewReports(){
     '<div class="stats3">'+
       '<div class="stat rev"><span>'+(m.vatTotal>0?'إيراد بدون ضريبة':'إيراد')+'</span><b>'+fmt(m.revenue)+'</b></div>'+
       '<div class="stat exp"><span>مصاريف تشغيلية</span><b>'+fmt(m.expensesOp)+'</b></div>'+
-      '<div class="stat net"><span>الربح الصافي</span><b>'+fmt(m.profit)+'</b></div>'+
+      (own?'<div class="stat net"><span>الربح الصافي</span><b>'+fmt(m.profit)+'</b></div>':'')+
     '</div>'+
     '<div class="kv" style="margin-top:8px"><span>عدد الفواتير</span><b>'+m.count+'</b></div>'+
     '<div class="kv"><span>عدد الخدمات</span><b>'+m.services+'</b></div>'+
     (m.vatTotal>0?'<div class="kv"><span>ضريبة القيمة المضافة ('+vatPct()+'%)</span><b>'+egp(m.vatTotal)+'</b></div>':'')+
     (m.vatTotal>0?'<div class="kv"><span>إجمالي المحصل</span><b>'+egp(m.collected)+'</b></div>':'')+
     (m.prodRevenue>0?'<div class="kv"><span>مبيعات منتجات</span><b>'+egp(m.prodRevenue)+'</b></div>':'')+
-    (m.salary>0?'<div class="kv"><span>مرتبات الموظفات ('+monthLabel(repOff)+')</span><b class="red">− '+egp(m.salary)+'</b></div>':'')+
+    (own?(m.salary>0?'<div class="kv"><span>مرتبات الموظفات ('+monthLabel(repOff)+')</span><b class="red">− '+egp(m.salary)+'</b></div>':'')+
     '<div class="kv"><span>عمولات الموظفات (مستحقة)</span><b class="red">− '+egp(m.commission)+'</b></div>'+
     (m.cogs>0?'<div class="kv"><span>تكلفة البضاعة المباعة</span><b class="red">− '+egp(m.cogs)+'</b></div>':'')+
     '<div class="kv big"><span>الربح الصافي</span><b>'+egp(m.profit)+'</b></div>'+
     '<div class="muted sm">= الإيراد − المصاريف التشغيلية'+(m.salary>0?' − المرتبات':'')+' − العمولات'+(m.cogs>0?' − تكلفة البضاعة':'')+'</div>'+
-    (m.salaryExp>0?'<div class="hint" style="margin-top:8px">يوجد '+egp(m.salaryExp)+' مسجّلة في المصاريف تحت «مرتبات» — مستبعدة من المصاريف التشغيلية، لأن المرتب يُحتسب من بيانات الموظفات. لا يوجد حساب مرتين.</div>':'')+
+    (m.salaryExp>0?'<div class="hint" style="margin-top:8px">يوجد '+egp(m.salaryExp)+' مسجّلة في المصاريف تحت «مرتبات» — مستبعدة من المصاريف التشغيلية، لأن المرتب يُحتسب من بيانات الموظفات. لا يوجد حساب مرتين.</div>':''):'')+
   '</div>'+
 
-  (!canManage()?'':'<div class="card"><div class="card-h">مقارنة الفروع</div>'+
+  (!isOwner()?'':'<div class="card"><div class="card-h">مقارنة الفروع</div>'+
     (bs.length?bs.map(b=>'<div class="metric"><div class="metric-top"><b>'+esc(b.name)+'</b><span>'+egp(b.revenue)+'</span></div>'+
       '<div class="bar"><i style="width:'+Math.round(b.revenue/maxBr*100)+'%"></i></div>'+
       '<div class="muted sm" style="margin-top:4px">'+b.count+' فاتورة · مصاريف '+egp(b.expenses)+' · صافي '+egp(b.net)+' · '+b.emps+' موظفة</div></div>').join('')
@@ -2506,7 +2536,7 @@ function viewReports(){
     '</div>'+
   '</div>'+
 
-  '<div class="card"><div class="card-h">حسابات الموظفات</div>'+
+(own?(  '<div class="card"><div class="card-h">حسابات الموظفات</div>'+
     '<div class="only-wide"><table class="tbl"><thead><tr><th>الموظفة</th><th>الفرع</th><th>طريقة الأجر</th><th>الخدمات</th><th>الإيراد</th><th>المرتب</th><th>العمولة</th></tr></thead><tbody>'+
       empRows.map(function(r){return '<tr><td><b>'+esc(r.name)+'</b>'+(r.mode!=='salary'?' <span class="muted">'+r.pct+'%</span>':'')+'</td><td class="muted">'+esc(r.branch)+'</td>'+
         '<td class="muted">'+esc(payLabel(r.mode))+'</td>'+
@@ -2519,9 +2549,8 @@ function viewReports(){
       '<div class="muted sm" style="margin-top:4px">'+esc(r.branch)+' · '+r.qty+' خدمة · '+esc(payLabel(r.mode))+(r.salary?' · مرتب '+egp(r.salary):'')+(r.commission?' · عمولة '+egp(r.commission):'')+'</div></div>').join('')
       :'<div class="empty">لا توجد موظفات</div>')+
     '</div>'+
-  '</div>'+
-
-  '<div class="card"><div class="card-h">مرتبات الشهر <span class="muted">'+monthLabel(repOff)+'</span></div>'+
+  '</div>'):('<div class="card"><div class="card-h">الموظفات</div>'+(empRows.length?empRows.map(function(r){return '<div class="metric"><div class="metric-top"><b>'+esc(r.name)+'</b><span>'+r.qty+' خدمة</span></div><div class="muted sm" style="margin-top:4px">'+esc(r.branch)+'</div></div>';}).join(''):'<div class="empty">لا توجد موظفات</div>')+'</div>'))+
+(own?(  '<div class="card"><div class="card-h">مرتبات الشهر <span class="muted">'+monthLabel(repOff)+'</span></div>'+
     (payList.length?
       '<div class="only-wide"><table class="tbl"><thead><tr><th>الموظفة</th><th>طريقة الأجر</th><th>المرتب</th><th>العمولة</th><th>سلف وخصم</th><th>الصافي</th></tr></thead><tbody>'+
         payList.map(function(r){return '<tr><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc(payLabel(r.mode))+'</td>'+
@@ -2537,8 +2566,7 @@ function viewReports(){
       '</div>'
       :'<div class="empty">لا توجد موظفات</div>')+
     '<div class="muted sm" style="margin-top:8px">المرتب محتسب في الربح مرة واحدة، وتُخصم السلف والخصومات من مستحق الموظفة لا من ربح الصالون.</div>'+
-  '</div>'+
-
+  '</div>'):(''))+
   '<div class="card"><div class="card-h">طرق الدفع</div>'+
     '<div class="only-wide"><table class="tbl"><thead><tr><th>البيان</th><th>الإجمالي</th><th>النسبة</th></tr></thead><tbody>'+
       payRows.map(function(r){return '<tr><td><b>'+esc(r.name)+'</b></td><td class="num">'+egp(r.amount)+'</td>'+
@@ -2856,7 +2884,7 @@ function branchSheet(id){
 /* ============ device binding — local only, no network ============ */
 const DEV_KEY='salon_device_v13trial';
 const BACKUP_KEY='salon_backup_v13trial';
-const COLLECTIONS=['branches','employees','services','tickets','expenses','ledger','products','stockmoves','users'];
+const COLLECTIONS=['branches','employees','wages','services','tickets','expenses','ledger','products','stockmoves','users'];
 function loadDevice(){try{const s=localStorage.getItem(DEV_KEY);if(s)device=JSON.parse(s);}catch(e){}}
 function saveDevice(){try{localStorage.setItem(DEV_KEY,JSON.stringify(device));}catch(e){}}
 
@@ -3291,28 +3319,37 @@ document.addEventListener('click',function(ev){
   }
   if(act==='saveEmp'){
     const name=(document.getElementById('empName').value||'').trim();
-    const pct=Math.max(0,Math.min(100,parseNum(document.getElementById('empPct').value)));
-    let br=document.getElementById('empBranch').value;
+    const brEl=document.getElementById('empBranch');
+    let br=brEl?brEl.value:currentBranch();
     if(!canManage())br=device.branchId;
-    const modeEl=document.querySelector('.payopt.on');
-    const mode=modeEl?modeEl.dataset.mode:'commission';
-    const salary=Math.max(0,parseNum((document.getElementById('empSalary')||{}).value));
-    let from=((document.getElementById('empPayFrom')||{}).value||'').trim();
-    if(!/^\d{4}-\d{2}$/.test(from))from=monthKeyOf(0);
     if(!name){toast('اكتب اسم الموظفة');return;}
-    if(mode!=='commission'&&salary<=0){toast('اكتب المرتب الشهري');return;}
     if(!canWriteBranch(br)){toast('هذا الجهاز مخصص لفرع '+branchName(device.branchId));return;}
-    const entry={m:from,mode:mode,salary:(mode==='commission'?0:salary),pct:pct};
-    const patch={name:name,pct:pct,branchId:br,payMode:mode,salary:entry.salary,payFrom:from};
-    if(id){
-      const e0=empById(id);
-      const hist=payHist(e0).filter(function(x){return x.m!==from;});
+    /* الأجر بيتكتب في wages، وصاحب المحل وحده اللي بيعدّله */
+    let wpatch=null;
+    if(isOwner()){
+      const pct=Math.max(0,Math.min(100,parseNum((document.getElementById('empPct')||{}).value)));
+      const modeEl=document.getElementById('empPayMode');
+      const mode=modeEl?modeEl.value:'commission';
+      const salary=Math.max(0,parseNum((document.getElementById('empSalary')||{}).value));
+      let from=((document.getElementById('empPayFrom')||{}).value||'').trim();
+      if(!/^\d{4}-\d{2}$/.test(from))from=monthKeyOf(0);
+      if(mode!=='commission'&&salary<=0){toast('اكتب المرتب الشهري');return;}
+      const entry={m:from,mode:mode,salary:(mode==='commission'?0:salary),pct:pct};
+      const hist=payHist(id?empById(id):null).filter(function(x){return x.m!==from;});
       hist.push(entry);
-      patch.payHist=hist.sort(function(a,b){return a.m<b.m?-1:1;});
-      updRec('employees',id,patch);
+      wpatch={pct:pct,salary:entry.salary,payMode:mode,payFrom:from,
+        payHist:hist.sort(function(a,b){return a.m<b.m?-1:1;})};
+    }
+    if(id){
+      const rec0=updRec('employees',id,{name:name,branchId:br});
+      if(rec0){['salary','pct','payHist','payMode','payFrom'].forEach(function(k){delete rec0[k];});rec0.updatedAt=Date.now();save();}
+      if(wpatch){
+        if(wageOf(id))updRec('wages',id,wpatch);
+        else addRec('wages',Object.assign({id:id},wpatch));
+      }
     }else{
-      patch.payHist=[entry];
-      addRec('employees',patch);
+      const rec=addRec('employees',{name:name,branchId:br});
+      if(wpatch)addRec('wages',Object.assign({id:rec.id},wpatch));
     }
     closeSheet();render();toast('تم الحفظ');
     return;
@@ -3322,7 +3359,7 @@ document.addEventListener('click',function(ev){
   if(act==='payNext'){if(payOff<0)payOff++;payslipSheet(payEmp);return;}
   if(act==='delEmp'){
     askConfirm('مسح الموظفة؟','سيبقى اسمها في الفواتير القديمة، لكنها لن تظهر في الحسابات.',function(){
-      delRec('employees',id);closeSheet();render();toast('تم المسح');
+      delRec('employees',id);delRec('wages',id);closeSheet();render();toast('تم المسح');
     });
     return;
   }
@@ -3338,7 +3375,9 @@ document.addEventListener('click',function(ev){
     const note=(document.getElementById('ledNote').value||'').trim();
     if(amount<=0){toast('اكتب المبلغ');return;}
     const ts=dv?new Date(dv+'T12:00:00').getTime():Date.now();
-    addRec('ledger',{ts:ts,empId:id,type:el.dataset.type,amount:amount,note:note});
+    const emp0=empById(id);
+    addRec('ledger',{ts:ts,empId:id,branchId:(emp0&&emp0.branchId)||(session&&session.branchId)||null,
+      type:el.dataset.type,amount:amount,note:note});
     closeSheet();render();toast('تم الحفظ');
     return;
   }
@@ -3810,6 +3849,30 @@ function fixBranchCodesV13(){
     b.code=pre;b.updatedAt=Date.now();changed=true;
   });
   return changed;
+}
+/* v15: نقل الأجر من مستند الموظفة إلى wages — يشتغل على جهاز صاحب المحل فقط. */
+function migrateWagesV15(){
+  if(!session||!session.isOwner)return 0;
+  var moved=0;
+  (db.employees||[]).forEach(function(e){
+    if(!e||!e.id)return;
+    var has=('salary' in e)||('pct' in e)||('payHist' in e)||('payMode' in e)||('payFrom' in e);
+    if(!has)return;
+    if(!wageOf(e.id)){
+      var hist=Array.isArray(e.payHist)?e.payHist.filter(function(x){return x&&/^\d{4}-\d{2}$/.test(String(x.m||''));}):[];
+      if(!hist.length){
+        hist=[{m:(/^\d{4}-\d{2}$/.test(String(e.payFrom||''))?e.payFrom:monthKeyOf(0)),
+          mode:e.payMode||'commission',salary:Number(e.salary)||0,pct:Number(e.pct)||0}];
+      }
+      db.wages=db.wages||[];
+      db.wages.push({id:e.id,salary:Number(e.salary)||0,pct:Number(e.pct)||0,
+        payMode:e.payMode||'commission',payFrom:e.payFrom||monthKeyOf(0),payHist:hist,updatedAt:Date.now()});
+    }
+    ['salary','pct','payHist','payMode','payFrom'].forEach(function(k){delete e[k];});
+    e.updatedAt=Date.now();
+    moved++;
+  });
+  return moved;
 }
 function migrateDb(){
   if(!db.config){
