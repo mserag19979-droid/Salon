@@ -538,6 +538,32 @@ body{background:var(--bg);color:var(--ink);font-family:'Segoe UI',Tahoma,Arial,s
 .print-area .p-cut{border-top:1.5px dashed #b1bcc7;margin:10px 0}
 .print-area .p-sign{display:flex;justify-content:space-between;margin-top:14px;font-size:11px;color:#33475b}
 .print-area .p-thanks{text-align:center;margin-top:9px;font-size:11.5px;color:#0e8a4d;font-weight:700}
+
+/* ===== v13 trial: sync state ===== */
+.tb-trial{font-size:11px;font-weight:700;padding:3px 7px;border-radius:8px;
+  background:rgba(224,178,60,.18);color:#8a5a00;border:1px solid rgba(224,178,60,.45);flex:0 0 auto}
+.sync-strip{display:none;align-items:center;gap:7px;padding:7px 14px;background:#fdf3d9;
+  color:#8a5a00;border-bottom:1px solid #f0dcae;font-size:12px;font-weight:700;cursor:pointer}
+.sync-strip svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;flex:0 0 auto}
+.sync-strip b{font-weight:700}
+.sync-strip span{font-weight:400;opacity:.85}
+.sync-strip i{margin-inline-start:auto;font-style:normal;font-size:11.5px;font-weight:700;
+  background:rgba(138,90,0,.12);border-radius:7px;padding:3px 8px}
+.sync-strip.bad{background:#fdecea;color:#b3261e;border-bottom-color:#f6c9c4}
+.sync-strip.bad i{background:rgba(179,38,30,.12)}
+.sync-note{background:#f7f4ef;border:1px solid #ece2d2;border-radius:12px;padding:10px 12px;
+  font-size:12.5px;line-height:1.6;color:#6b5a44;margin-bottom:12px}
+.sync-row{display:flex;align-items:flex-start;gap:9px;padding:11px 0;border-bottom:1px solid var(--line)}
+.sync-row:last-child{border-bottom:0}
+.sync-badge{font-size:11px;font-weight:700;padding:3px 7px;border-radius:7px;white-space:nowrap;flex:0 0 auto}
+.sync-badge.p{background:#fdf3d9;color:#8a5a00}
+.sync-badge.r{background:#fdecea;color:#b3261e}
+.sync-main{flex:1;min-width:0}
+.sync-main b{display:block;font-size:13.5px}
+.sync-main span{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.sync-main .sync-why{color:#b3261e}
+.sync-act{font-size:12px;font-weight:700;color:var(--plum);background:var(--plum-soft);border:0;
+  border-radius:9px;padding:6px 9px;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -552,6 +578,7 @@ body{background:var(--bg);color:var(--ink);font-family:'Segoe UI',Tahoma,Arial,s
   <button class="tb-gear" data-act="settings" aria-label="الإعدادات"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg></button>
   </div>
 </header>
+<div id="syncStrip" class="sync-strip" data-act="syncSheet"></div>
 <main id="screen" class="screen"></main>
 <div id="tbar"></div>
 <nav class="nav" id="nav"></nav>
@@ -564,7 +591,24 @@ body{background:var(--bg);color:var(--ink);font-family:'Segoe UI',Tahoma,Arial,s
 
 /* ============ helpers ============ */
 const MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-const KEY='salon_v2';
+/* v13 trial: مفاتيح تخزين منفصلة تمامًا عن v12، فالنسخة التجريبية ما تقراش وما تكتبش
+   على بيانات البرنامج الحقيقي حتى لو اتفتحت على نفس المتصفح. */
+const KEY='salon_v13trial_v1';
+/* ============ v14: Firebase (Auth + Firestore) ============
+   المشروع: salon-c57ec (Spark، بدون فوترة). الشغل كله من المتصفح:
+   مفيش سيرفر ومفيش Admin SDK. الشغل المحلي هو الأصل، والسيرفر بياخد
+   التعديلات من طابور المزامنة.
+   ========================================================= */
+const FB_CONFIG={
+  apiKey:"AIzaSyA4Ui2g0rvMJjuUbUEgS_J5aqUKcSFAiX4",
+  authDomain:"salon-c57ec.firebaseapp.com",
+  projectId:"salon-c57ec",
+  storageBucket:"salon-c57ec.firebasestorage.app",
+  messagingSenderId:"992202843218",
+  appId:"1:992202843218:web:086c31cfa8d6dfaacbeb8b"
+};
+const FB_VER='10.12.5';
+function fbConfigured(){return !!(FB_CONFIG.apiKey&&FB_CONFIG.projectId);}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function fmt(n){n=Math.round(Number(n)||0);return n.toLocaleString('en-US');}
@@ -622,12 +666,607 @@ function storageOK(){
   try{localStorage.setItem('__probe','1');localStorage.removeItem('__probe');return true;}
   catch(e){return false;}
 }
+
+/* ============ v13 trial: single data layer + offline write queue ============
+   كل كتابة في البرنامج بتمر من save() -> captureChanges()، اللي بيقارن الحالة
+   الحالية بآخر حالة معروف إنها متزامنة ويحوّل الفرق لطابور كتابات.
+   الطابور: pending (مستنية) / rejected (السيرفر رفضها وسببها محفوظ).
+   ========================================================================= */
+const OUT_KEY='salon_outbox_v1';
+const SNAP_KEY='salon_synced_v1';
+let SYNC_READY=false;   /* بيفتح بعد أول تشغيل، عشان ترقية البيانات القديمة ما تدخلش الطابور */
+const COL_AR={branches:'الفروع',employees:'الموظفات',services:'الخدمات',tickets:'الفواتير',
+  expenses:'المصاريف',ledger:'السلف والخصومات',products:'المخزون',stockmoves:'حركات المخزون',users:'المستخدمين'};
+function _lsGet(k){try{var v=localStorage.getItem(k);return v?JSON.parse(v):null;}catch(e){return null;}}
+function _lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function _hash(s){var h=5381,i=s.length;while(i)h=(h*33^s.charCodeAt(--i))>>>0;return h.toString(36)+'.'+s.length;}
+function loadOutbox(){var o=_lsGet(OUT_KEY);return Array.isArray(o)?o:[];}
+function saveOutbox(o){_lsSet(OUT_KEY,o);}
+function outboxPending(){return loadOutbox().filter(function(e){return e.status==='pending';});}
+function outboxRejected(){return loadOutbox().filter(function(e){return e.status==='rejected';});}
+function recLabel(e){
+  var d=e.data||{};
+  if(e.col==='tickets')return d.no?('فاتورة '+d.no):('فاتورة '+e.id);
+  if(e.col==='expenses')return 'مصروف'+(d.note?(' · '+d.note):'');
+  if(e.col==='users')return 'مستخدم'+(d.name?(' · '+d.name):'');
+  if(e.col==='branches')return 'فرع'+(d.name?(' · '+d.name):'');
+  if(e.col==='employees')return 'موظفة'+(d.name?(' · '+d.name):'');
+  if(e.col==='products')return 'صنف'+(d.name?(' · '+d.name):'');
+  if(e.col==='stockmoves')return 'حركة مخزون';
+  if(e.col==='ledger')return 'حركة سلف/خصم';
+  return COL_AR[e.col]||e.col;
+}
+function enqueueWrite(col,id,op,data){
+  var o=loadOutbox(),i=-1;
+  for(var k=0;k<o.length;k++){if(o[k].col===col&&o[k].id===id&&o[k].status==='pending'){i=k;break;}}
+  var at=Date.now();
+  if(i>=0){o[i].data=data;o[i].op=op;o[i].at=at;o[i].tries=0;o[i].reason='';}
+  else o.push({qid:'q'+at.toString(36)+Math.random().toString(36).slice(2,6),col:col,id:id,op:op,
+    data:data,at:at,status:'pending',tries:0,reason:''});
+  saveOutbox(o);
+}
+function _stamp(rec){return String((rec&&rec.updatedAt)||0);}
+function captureChanges(){
+  if(!SYNC_READY)return;
+  if(applyingRemote)return;
+  var prev=_lsGet(SNAP_KEY),cur={},firstRun=!prev;
+  COLLECTIONS.forEach(function(col){
+    var map={},list={};
+    (db[col]||[]).forEach(function(r){if(r&&r.id){map[r.id]=_stamp(r);list[r.id]=r;}});
+    cur[col]=map;
+    if(firstRun)return;
+    var pm=prev[col]||{};
+    Object.keys(map).forEach(function(id){if(map[id]!==pm[id])enqueueWrite(col,id,'set',list[id]);});
+    Object.keys(pm).forEach(function(id){if(!(id in map))enqueueWrite(col,id,'delete',null);});
+  });
+  var ch=_stamp(db.config||{});
+  if(!firstRun&&prev.__config!==ch)enqueueConfig();
+  cur.__config=ch;
+  _lsSet(SNAP_KEY,cur);
+}
+/* خط الأساس: أول تشغيل بيسجّل حالة الجهاز كمرجع، ومفيش حاجة بتتحوّل لطابور.
+   البيانات اللي كانت على الجهاز قبل ربط المشروع مش بتترفع لوحدها. */
+function syncBaseline(){
+  if(!_lsGet(SNAP_KEY)){
+    var cur={};
+    COLLECTIONS.forEach(function(col){
+      var map={};
+      (db[col]||[]).forEach(function(r){if(r&&r.id)map[r.id]=_stamp(r);});
+      cur[col]=map;
+    });
+    cur.__config=_stamp(db.config||{});
+    _lsSet(SNAP_KEY,cur);
+  }
+  SYNC_READY=true;
+  renderSyncChip();
+}
+/* محرك المزامنة: بيتوصل بـFirestore بعد ربط المشروع. قبل كده مفيش أي إرسال.
+   الخطة عند الربط:
+   - مستند الفاتورة اسمه رقم الفاتورة نفسه (tickets/{no}) عشان قواعد الأمان تمنع التكرار
+     بـexists() على المسار ده.
+   - أي كتابة السيرفر يرفضها تتسجّل rejected مع السبب، وتفضل ظاهرة على الشاشة. */
+function syncFlush(){
+  var pend=outboxPending();
+  if(!pend.length)return {sent:0,left:0,note:'مفيش حاجة مستنية'};
+  if(!fbConfigured())return {sent:0,left:pend.length,note:'إعدادات Firebase فاضية — الطابور مستني'};
+  return {sent:0,left:pend.length,note:'محرك Firestore لسه مش متوصل'};
+}
+function syncSetStatus(qid,status,reason){
+  var o=loadOutbox();
+  o.forEach(function(e){if(e.qid===qid){e.status=status;e.reason=reason||'';if(status==='pending')e.tries=(e.tries||0)+1;}});
+  saveOutbox(o);
+}
+function syncReject(qid,reason){syncSetStatus(qid,'rejected',reason||'رفضها السيرفر');}
+function syncRetry(qid){syncSetStatus(qid,'pending','');}
+function syncDismiss(qid){saveOutbox(loadOutbox().filter(function(e){return e.qid!==qid;}));}
+/* ---------- sync UI ---------- */
+function renderSyncChip(){
+  var el=document.getElementById('syncStrip');
+  if(!el)return;
+  var pend=outboxPending().length,rej=outboxRejected().length;
+  if(!session||(!pend&&!rej)){el.style.display='none';el.innerHTML='';return;}
+  el.style.display='flex';
+  el.className='sync-strip'+(rej?' bad':'');
+  var txt=(pend?pend+' تعديل مستني المزامنة':'')+((pend&&rej)?' · ':'')+(rej?rej+' مرفوض':'');
+  var sub=rej?'السيرفر رفض حاجة، شوف السبب':
+    (FB.flushing?'بيزامن دلوقتي':
+      (!navigator.onLine?'مفيش إنترنت، الشغل محفوظ على الجهاز':
+        (FB.user?'مستني المزامنة':'مفيش تسجيل دخول للسيرفر')));
+  el.innerHTML='<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>'+
+    '<b>'+txt+'</b><span>'+sub+'</span><i>اعرض</i>';
+}
+function syncSheet(){
+  var o=loadOutbox().slice().sort(function(a,b){return (b.status==='rejected'?1:0)-(a.status==='rejected'?1:0)||b.at-a.at;});
+  var pend=outboxPending().length,rej=outboxRejected().length;
+  var state=!fbConfigured()?'الإعدادات فاضية':
+    (FB.ready?(FB.user?'متصل بالسيرفر':'مفيش تسجيل دخول للسيرفر'):'مفيش اتصال');
+  var who=session?(esc(session.name)+' · '+(session.isOwner?'صاحب المحل':esc(branchName(session.branchId)))):'';
+  var head=sheetHead('حالة المزامنة')+
+    '<div class="sheet-body">'+
+    '<div class="sync-note">'+
+      '<div><b>الحالة:</b> '+state+'</div>'+
+      (who?'<div><b>الحساب:</b> '+who+'</div>':'')+
+      '<div><b>آخر مزامنة:</b> '+(FB.lastSync?tLabel(FB.lastSync):'لسه مفيش')+'</div>'+
+      (pend||rej?'<div><b>'+pend+'</b> مستنية · <b>'+rej+'</b> مرفوضة</div>':'<div>مفيش حاجة مستنية</div>')+
+    '</div>'+
+    '<div style="display:flex;gap:8px;margin-bottom:14px">'+
+      '<button class="btn primary" style="flex:1" data-act="syncNow">مزامنة الآن</button>'+
+      (session&&session.isOwner?'<button class="btn ghost" style="flex:1" data-act="syncSeed">ارفع بيانات الجهاز</button>':'')+
+    '</div>'+
+    (o.length?o.map(function(e){
+      var bad=e.status==='rejected';
+      return '<div class="sync-row">'+
+        '<span class="sync-badge '+(bad?'r':'p')+'">'+(bad?'مرفوضة':'مستنية')+'</span>'+
+        '<div class="sync-main"><b>'+esc(recLabel(e))+'</b>'+
+          '<span>'+esc(COL_AR[e.col]||e.col)+' · '+(e.op==='delete'?'مسح':'حفظ')+' · '+tLabel(e.at)+'</span>'+
+          (bad?'<span class="sync-why">السبب: '+esc(e.reason||'غير معروف')+'</span>':'')+
+        '</div>'+
+        (bad?'<button class="sync-act" data-act="syncRetry" data-id="'+e.qid+'">إعادة المحاولة</button>'+
+             '<button class="sync-act" data-act="syncDismiss" data-id="'+e.qid+'">إخفاء</button>'
+            :'<button class="sync-act" data-act="syncDismiss" data-id="'+e.qid+'">إلغاء</button>')+
+      '</div>';
+    }).join(''):'<div class="empty">مفيش حاجة مستنية</div>')+
+    '</div>';
+  openSheet('sync',head);
+}
+
+/* ================= v14: محرك Firebase ================= */
+const FB={ready:false,failed:'',app:null,auth:null,db:null,user:null,listeners:[],
+  flushing:false,lastSync:0,sdkPromise:null};
+const AUTH={mode:'login',busy:false,error:'',username:'',password:'',name:'',pw2:''};
+const CRED_KEY='salon_creds_v14';
+const SESSION_KEY='salon_session_v14';
+const AUTH_DOMAIN=FB_CONFIG.projectId+'.local';
+const BRANCHED={tickets:1,expenses:1,ledger:1,stockmoves:1,employees:1};
+let flushT=null;
+let applyingRemote=false;
+
+function normUser(u){return String(u==null?'':u).trim().toLowerCase();}
+function emailFor(u){return normUser(u)+'@'+AUTH_DOMAIN;}
+function userOk(u){return /^[a-z0-9._-]{3,20}$/.test(normUser(u));}
+function docIdFor(e){return e.col==='tickets'?String((e.data&&e.data.no)||e.id):String(e.id);}
+function configPayload(){
+  var c=JSON.parse(JSON.stringify(db.config||{}));
+  delete c.logo;delete c.recovery;
+  return c;
+}
+function enqueueConfig(){enqueueWrite('config','main','set',configPayload());}
+function dropOutbox(qid){saveOutbox(loadOutbox().filter(function(e){return e.qid!==qid;}));}
+function hasPendingRec(col,id){
+  return outboxPending().some(function(e){return e.col===col&&e.id===id;});
+}
+function hasPending(col,id){
+  return loadOutbox().some(function(e){
+    return e.col===col&&e.status!=='synced'&&docIdFor(e)===String(id);
+  });
+}
+function resyncSnapshot(col){
+  var snap=_lsGet(SNAP_KEY)||{},map={};
+  (db[col]||[]).forEach(function(r){if(r&&r.id)map[r.id]=_stamp(r);});
+  snap[col]=map;
+  _lsSet(SNAP_KEY,snap);
+}
+function touchSnapshot(col,id){
+  var snap=_lsGet(SNAP_KEY)||{};
+  if(col==='config'){snap.__config=_stamp(db.config||{});_lsSet(SNAP_KEY,snap);return;}
+  snap[col]=snap[col]||{};
+  var rec=(db[col]||[]).filter(function(r){return r&&r.id===id;})[0];
+  if(rec)snap[col][id]=_stamp(rec);else delete snap[col][id];
+  _lsSet(SNAP_KEY,snap);
+}
+function flushSoon(ms){clearTimeout(flushT);flushT=setTimeout(function(){flushNow();},ms||1200);}
+
+/* ---- تحميل SDK بعد فتح البرنامج، عشان الفتح يفضل سريع وبدون إنترنت ---- */
+function loadSdk(){
+  if(window.firebase&&window.firebase.initializeApp)return Promise.resolve(true);
+  if(FB.sdkPromise)return FB.sdkPromise;
+  var base='https://www.gstatic.com/firebasejs/'+FB_VER+'/';
+  var files=['firebase-app-compat.js','firebase-auth-compat.js','firebase-firestore-compat.js'];
+  FB.sdkPromise=new Promise(function(res,rej){
+    var left=files.length,done=false;
+    var timer=setTimeout(function(){if(!done){done=true;rej(new Error('timeout'));}},12000);
+    files.forEach(function(f){
+      var sc=document.createElement('script');
+      sc.src=base+f;sc.async=false;
+      sc.onload=function(){if(--left===0&&!done){done=true;clearTimeout(timer);res(true);}};
+      sc.onerror=function(){if(!done){done=true;clearTimeout(timer);rej(new Error('load'));}};
+      document.head.appendChild(sc);
+    });
+  });
+  return FB.sdkPromise;
+}
+function fbInit(){
+  if(FB.ready)return true;
+  if(!window.firebase||!window.firebase.initializeApp)return false;
+  try{
+    FB.app=firebase.initializeApp(FB_CONFIG);
+    FB.auth=firebase.auth();
+    FB.db=firebase.firestore();
+    FB.ready=true;
+    return true;
+  }catch(e){FB.failed='init';return false;}
+}
+function stopListeners(){
+  FB.listeners.forEach(function(u){try{u();}catch(e){}});
+  FB.listeners=[];
+}
+/* ---- قراءة لحظية من السيرفر ---- */
+function listenCol(col){
+  var ref=FB.db.collection(col);
+  if(session&&!session.isOwner&&BRANCHED[col]&&session.branchId)ref=ref.where('branchId','==',session.branchId);
+  var un=ref.onSnapshot(function(snap){
+    if(!snap)return;
+    applyingRemote=true;
+    try{
+      snap.docChanges().forEach(function(ch){
+        var id=ch.doc.id;
+        if(hasPending(col,id))return;
+        if(ch.type==='removed'){
+          db[col]=(db[col]||[]).filter(function(r){
+            if(!r)return false;
+            return col==='tickets'?String(r.no)!==String(id):r.id!==id;
+          });
+        }else{
+          var d=(typeof ch.doc.data==='function'?ch.doc.data():(ch.doc.data||{}))||{};
+          var rec=Object.assign({id:d._cid||id},d);
+          delete rec._cid;
+          if(col==='tickets'){
+            if(!Array.isArray(rec.lines))rec.lines=[];
+            if(!rec.branchId)rec.branchId=session?session.branchId:null;
+          }
+          var list=db[col]=db[col]||[];
+          var i=-1;
+          for(var k=0;k<list.length;k++){if(list[k]&&list[k].id===rec.id){i=k;break;}}
+          if(i>=0)list[i]=rec;else list.push(rec);
+        }
+      });
+      resyncSnapshot(col);
+      save();
+    }catch(e){}
+    applyingRemote=false;
+    render();
+  },function(err){FB.failed='listen:'+col;});
+  FB.listeners.push(un);
+}
+function listenConfig(){
+  var un=FB.db.collection('config').doc('main').onSnapshot(function(doc){
+    if(!doc||!doc.exists)return;
+    var d=doc.data()||{};
+    delete d._cid;
+    var logo=db.config&&db.config.logo,rec=db.config&&db.config.recovery;
+    db.config=Object.assign({},db.config||{},d);
+    if(logo)db.config.logo=logo;
+    if(rec)db.config.recovery=rec;
+    touchSnapshot('config','main');
+    render();
+  },function(){});
+  FB.listeners.push(un);
+}
+function startListeners(){
+  if(!FB.ready||!FB.db||!FB.user||!session)return;
+  stopListeners();
+  COLLECTIONS.forEach(function(col){
+    if(col==='users'){
+      if(!session.isOwner)return;
+    }
+    listenCol(col);
+  });
+  listenConfig();
+}
+
+/* ---- الجلسة ---- */
+/* على جهاز مشترك: بنشيل من الذاكرة أي بيانات مش من حق الحساب اللي دخل.
+   اللي لسه في الطابور (لسه ما اترفعش) بنسيبه عشان ما يضيعش. */
+function scopeLocalToSession(){
+  if(!session||session.isOwner)return;
+  var br=session.branchId,touched=false;
+  Object.keys(BRANCHED).forEach(function(col){
+    var keep=[],dropped=false;
+    (db[col]||[]).forEach(function(r){
+      if(!r)return;
+      if(!br||r.branchId===br||hasPending(col,r.id))keep.push(r);
+      else dropped=true;
+    });
+    if(dropped){db[col]=keep;touched=true;}
+  });
+  if(db.users){
+    var ku=db.users.filter(function(x){return x.id===session.id||hasPending('users',x.id);});
+    if(ku.length!==db.users.length){db.users=ku;touched=true;}
+  }
+  if(touched)COLLECTIONS.forEach(function(c){resyncSnapshot(c);});
+}
+function applySession(u,online){
+  session={id:u.id,name:u.name,isOwner:!!u.isOwner,perms:u.perms||{},branchId:u.branchId||null};
+  try{scopeLocalToSession();}catch(e){}
+  var list=db.users=db.users||[];
+  var i=-1;
+  for(var k=0;k<list.length;k++){if(list[k]&&list[k].id===u.id){i=k;break;}}
+  var rec=Object.assign({},u,{active:u.active!==false,updatedAt:Date.now()});
+  if(i>=0)list[i]=Object.assign(list[i],rec);else list.push(rec);
+  touchSnapshot('users',u.id);
+  device={branchId:session.isOwner?(device&&device.branchId)||null:session.branchId,at:Date.now(),uid:u.id};
+  if(session.branchId)branchSel=session.branchId;
+  if(!canTab(tab))tab=(canTab('cashier')?'cashier':firstAllowedTab());
+  _lsSet(SESSION_KEY,{uid:u.id,username:u.username||'',name:u.name,isOwner:!!u.isOwner,
+    branchId:u.branchId||null,perms:u.perms||{},at:Date.now()});
+  try{save();}catch(e){}
+  renderSyncChip();
+}
+function cacheCred(username,pw,u){
+  if(!username||!pw)return;
+  var all=_lsGet(CRED_KEY)||{};
+  var salt=makeSalt();
+  all[normUser(username)]={salt:salt,hash:pinHash(pw,salt),name:u.name,isOwner:!!u.isOwner,
+    branchId:u.branchId||null,perms:u.perms||{},uid:u.id,at:Date.now()};
+  _lsSet(CRED_KEY,all);
+}
+function localSignIn(un,pw){
+  var all=_lsGet(CRED_KEY)||{},rec=all[normUser(un)];
+  if(!rec)return false;
+  if(pinHash(pw,rec.salt)!==rec.hash)return false;
+  applySession({id:rec.uid,name:rec.name,isOwner:rec.isOwner,branchId:rec.branchId,
+    perms:rec.perms,username:normUser(un),active:true},false);
+  AUTH.password='';
+  render();
+  toast('دخلت بدون إنترنت');
+  return true;
+}
+function resumeSession(c){
+  if(session&&session.id===c.uid)return;
+  applySession({id:c.uid,name:c.name,isOwner:c.isOwner,branchId:c.branchId,perms:c.perms,
+    username:c.username,active:true},true);
+  render();
+}
+async function startSession(fbUser){
+  FB.user=fbUser;
+  if(session&&session.id===fbUser.uid){startListeners();flushSoon(400);renderSyncChip();return;}
+  var doc=null;
+  try{
+    var snap=await FB.db.collection('users').doc(fbUser.uid).get();
+    if(snap.exists)doc=snap.data()||{};
+  }catch(e){doc=null;}
+  if(!doc){
+    try{await FB.auth.signOut();}catch(e){}
+    FB.user=null;AUTH.busy=false;
+    AUTH.error='الحساب ده مش مربوط بمستخدم في البرنامج. اطلب من صاحب المحل يضيفه.';
+    render();return;
+  }
+  if(doc.active===false){
+    try{await FB.auth.signOut();}catch(e){}
+    FB.user=null;AUTH.busy=false;AUTH.error='الحساب موقوف';
+    render();return;
+  }
+  var u=Object.assign({id:fbUser.uid},doc);
+  applySession(u,true);
+  cacheCred(u.username||AUTH.username,AUTH.password,u);
+  AUTH.password='';AUTH.busy=false;AUTH.error='';
+  startListeners();
+  flushSoon(400);
+  render();
+  toast('أهلًا '+u.name);
+}
+async function doAuthLogin(){
+  if(AUTH.busy)return;
+  AUTH.busy=true;AUTH.error='';render();
+  var un=normUser(AUTH.username),pw=String(AUTH.password||'');
+  if(!un||!pw){AUTH.busy=false;AUTH.error='اكتب اسم المستخدم وكلمة السر';render();return;}
+  var online=false;
+  try{await loadSdk();online=fbInit();}catch(e){online=false;}
+  if(online){
+    try{
+      var cred=await FB.auth.signInWithEmailAndPassword(emailFor(un),pw);
+      await startSession(cred.user);
+      return;
+    }catch(e){
+      var code=(e&&e.code)||'';
+      if(code!=='auth/network-request-failed'&&code!=='auth/timeout'){
+        AUTH.busy=false;
+        AUTH.error=(code==='auth/wrong-password'||code==='auth/user-not-found'||
+          code==='auth/invalid-credential'||code==='auth/invalid-login-credentials')?
+          'اسم المستخدم أو كلمة السر غير صحيحة':
+          (code==='auth/too-many-requests'?'محاولات كتير، استنى شوية وجرب تاني':(e.message||'تعذّر الدخول'));
+        render();return;
+      }
+    }
+  }
+  AUTH.busy=false;
+  if(localSignIn(un,pw))return;
+  AUTH.error=online?'اسم المستخدم أو كلمة السر غير صحيحة':
+    'مفيش إنترنت، ومفيش دخول محفوظ لاسم المستخدم ده على الجهاز';
+  render();
+}
+async function doCreateOwner(){
+  if(AUTH.busy)return;
+  AUTH.busy=true;AUTH.error='';render();
+  var nm=String(AUTH.name||'').trim(),un=normUser(AUTH.username),pw=String(AUTH.password||'');
+  if(!nm){AUTH.busy=false;AUTH.error='اكتب الاسم';render();return;}
+  if(!userOk(un)){AUTH.busy=false;AUTH.error='اسم المستخدم حروف إنجليزية صغيرة وأرقام (3-20)';render();return;}
+  if(String(pw).length<6){AUTH.busy=false;AUTH.error='كلمة السر 6 حروف على الأقل';render();return;}
+  if(pw!==String(AUTH.pw2||'')){AUTH.busy=false;AUTH.error='كلمتا السر غير متطابقتين';render();return;}
+  var online=false;
+  try{await loadSdk();online=fbInit();}catch(e){online=false;}
+  if(!online){AUTH.busy=false;AUTH.error='إنشاء الحساب محتاج إنترنت';render();return;}
+  try{
+    var ex=await FB.db.collection('users').limit(1).get();
+    if(!ex.empty){AUTH.busy=false;AUTH.error='فيه حساب موجود بالفعل، سجّل دخول';render();return;}
+  }catch(e){}
+  try{
+    var cred=await FB.auth.createUserWithEmailAndPassword(emailFor(un),pw);
+    await FB.db.collection('users').doc(cred.user.uid).set({
+      username:un,name:nm,isOwner:true,role:'owner',branchId:null,perms:{},active:true,createdAt:Date.now()
+    });
+    var u={id:cred.user.uid,name:nm,isOwner:true,branchId:null,perms:{},username:un,active:true};
+    applySession(u,true);
+    cacheCred(un,pw,u);
+    AUTH.password='';AUTH.pw2='';AUTH.name='';AUTH.busy=false;AUTH.error='';
+    startListeners();
+    render();
+    toast('تم إنشاء حساب صاحب المحل');
+  }catch(e){
+    AUTH.busy=false;
+    var code=(e&&e.code)||'';
+    AUTH.error=code==='auth/email-already-in-use'?'اسم المستخدم محجوز، جرّب غيره':
+      (code==='auth/network-request-failed'?'النت قطع، جرّب تاني':(e.message||'تعذّر إنشاء الحساب'));
+    render();
+  }
+}
+async function createAccount(nm,un,pw,isOwnerFlag,brId,perms){
+  if(!userOk(un)){toast('اسم المستخدم حروف إنجليزية صغيرة وأرقام (3-20)');return false;}
+  if(String(pw).length<6){toast('كلمة السر 6 حروف على الأقل');return false;}
+  var online=false;
+  try{await loadSdk();online=fbInit();}catch(e){online=false;}
+  if(!online||!FB.user){toast('إنشاء حساب محتاج إنترنت ودخول صاحب المحل');return false;}
+  var sec=null;
+  try{
+    sec=firebase.initializeApp(FB_CONFIG,'create-'+Date.now());
+    var sa=sec.auth();
+    var cred=await sa.createUserWithEmailAndPassword(emailFor(un),pw);
+    try{await sa.signOut();}catch(e){}
+    var data={username:normUser(un),name:nm,isOwner:!!isOwnerFlag,
+      role:isOwnerFlag?'owner':'branch',branchId:isOwnerFlag?null:(brId||null),
+      perms:isOwnerFlag?{}:(perms||{}),active:true,createdAt:Date.now()};
+    await FB.db.collection('users').doc(cred.user.uid).set(data);
+    var rec=Object.assign({id:cred.user.uid},data);
+    var list=db.users=db.users||[];
+    list.push(rec);
+    touchSnapshot('users',rec.id);
+    save();
+    render();
+    toast('تم إنشاء حساب '+nm);
+    return true;
+  }catch(e){
+    var code=(e&&e.code)||'';
+    toast(code==='auth/email-already-in-use'?'اسم المستخدم محجوز، جرّب غيره':
+      (code==='auth/network-request-failed'?'النت قطع، جرّب تاني':(e.message||'تعذّر إنشاء الحساب')));
+    return false;
+  }finally{try{if(sec)sec.delete();}catch(e){}}
+}
+
+/* ---- دفع الطابور للسيرفر ---- */
+async function pushEntry(e){
+  var d=FB.db;
+  try{
+    if(e.op==='delete'){
+      await d.collection(e.col).doc(docIdFor(e)).delete();
+      return {ok:true};
+    }
+    if(e.col==='tickets'){
+      var ref=d.collection('tickets').doc(String((e.data&&e.data.no)||e.id));
+      var res=await d.runTransaction(async function(tx){
+        var cur=await tx.get(ref);
+        if(cur.exists){
+          var old=cur.data()||{};
+          if(old._cid&&old._cid===e.data.id)return {ok:true,already:true};
+          return {ok:false,reject:true,reason:'رقم الفاتورة '+((e.data&&e.data.no)||e.id)+' محجوز بالفعل على السيرفر'};
+        }
+        tx.set(ref,Object.assign({},e.data,{_cid:e.data.id}));
+        return {ok:true};
+      });
+      return res;
+    }
+    var body=Object.assign({},e.data);
+    if(e.col==='config'){body=configPayload();}
+    else if(body&&body.id)body._cid=body.id;
+    await d.collection(e.col).doc(docIdFor(e)).set(body);
+    return {ok:true};
+  }catch(err){
+    var code=(err&&err.code)||'';
+    if(code==='permission-denied')return {ok:false,reject:true,reason:'السيرفر رفض العملية (صلاحيات)'};
+    if(code==='invalid-argument')return {ok:false,reject:true,reason:'السيرفر رفض البيانات: '+((err&&err.message)||'')};
+    return {ok:false,reason:code||'net'};
+  }
+}
+async function flushNow(){
+  if(FB.flushing)return false;
+  if(!FB.ready||!FB.db||!FB.user||!session)return false;
+  var pend=outboxPending();
+  if(!pend.length){FB.lastSync=Date.now();renderSyncChip();return true;}
+  FB.flushing=true;renderSyncChip();
+  var allOk=true;
+  try{
+    for(var i=0;i<pend.length;i++){
+      var e=pend[i];
+      var res=await pushEntry(e);
+      if(res.ok){dropOutbox(e.qid);touchSnapshot(e.col,e.id);}
+      else if(res.reject){syncReject(e.qid,res.reason);}
+      else{allOk=false;FB.failed=res.reason||'net';break;}
+      renderSyncChip();
+    }
+    if(allOk){FB.lastSync=Date.now();try{localStorage.setItem('salon_lastsync_v14',String(FB.lastSync));}catch(e){}}
+  }catch(err){
+    allOk=false;FB.failed='flush';
+  }finally{
+    FB.flushing=false;renderSyncChip();
+  }
+  return allOk;
+}
+function seedLocalToServer(){
+  var n=0;
+  var demoCols={tickets:1,expenses:1,ledger:1};
+  COLLECTIONS.forEach(function(col){
+    if(db.sample&&demoCols[col])return;   /* البيانات التجريبية مش بتترفع للسيرفر */
+    (db[col]||[]).forEach(function(r){if(r&&r.id){enqueueWrite(col,r.id,'set',r);n++;}});
+  });
+  enqueueConfig();
+  renderSyncChip();
+  flushNow().then(function(){syncSheet();});
+  toast('اتضاف '+n+' سجل للطابور');
+}
+async function bootOnline(){
+  try{await loadSdk();}catch(e){FB.failed='sdk';renderSyncChip();return;}
+  if(!fbInit()){renderSyncChip();return;}
+  try{await FB.auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);}catch(e){}
+  FB.auth.onAuthStateChanged(function(u){
+    if(!u){FB.user=null;renderSyncChip();return;}
+    var c=_lsGet(SESSION_KEY);
+    if(!session&&c&&c.uid===u.uid)resumeSession(c);
+    if(session&&session.id===u.uid){FB.user=u;startListeners();flushSoon(600);}
+    else{FB.user=u;renderSyncChip();}
+  });
+  window.addEventListener('online',function(){flushSoon(400);});
+  window.addEventListener('offline',function(){renderSyncChip();});
+  setInterval(function(){if(FB.user&&outboxPending().length)flushNow();},60000);
+}
+
+/* ---- شاشة الدخول ---- */
+function viewAuth(){
+  var st=AUTH;
+  var salonName=esc((db.config&&db.config.salon)||DEFAULT_SALON);
+  if(st.mode==='owner'){
+    return '<div class="setup">'+
+      '<h1>أول تشغيل</h1>'+
+      '<div class="lead">'+salonName+' · إنشاء حساب صاحب المحل على السيرفر</div>'+
+      '<div class="field"><label>الاسم</label><input class="input" id="authName" value="'+esc(st.name||'')+'" placeholder="مثال: محمد"></div>'+
+      '<div class="field"><label>اسم المستخدم (إنجليزي)</label><input class="input" id="authUser" dir="ltr" value="'+esc(st.username||'')+'" placeholder="owner"></div>'+
+      '<div class="field"><label>كلمة السر</label><input class="input" id="authPw" type="password" value="'+esc(st.password||'')+'"></div>'+
+      '<div class="field"><label>تأكيد كلمة السر</label><input class="input" id="authPw2" type="password" value="'+esc(st.pw2||'')+'"></div>'+
+      (st.error?'<div class="red sm" style="margin-top:10px">'+esc(st.error)+'</div>':'')+
+      '<button class="btn primary wide" style="margin-top:14px" data-act="authCreateOwner">'+(st.busy?'بيتم الإنشاء…':'إنشاء الحساب')+'</button>'+
+      '<button class="btn ghost wide" style="margin-top:9px" data-act="authMode" data-id="login">رجوع لتسجيل الدخول</button>'+
+      '<div class="muted sm" style="margin-top:12px">محتاج إنترنت أول مرة بس. بعد كده البرنامج بيفتح ويشتغل بدون إنترنت.</div>'+
+    '</div>';
+  }
+  return '<div class="setup">'+
+    '<h1>دخول</h1>'+
+    '<div class="lead">'+salonName+'</div>'+
+    '<div class="field"><label>اسم المستخدم</label><input class="input" id="authUser" dir="ltr" value="'+esc(st.username||'')+'" placeholder="sara"></div>'+
+    '<div class="field"><label>كلمة السر</label><input class="input" id="authPw" type="password" value="'+esc(st.password||'')+'"></div>'+
+    (st.error?'<div class="red sm" style="margin-top:10px">'+esc(st.error)+'</div>':'')+
+    '<button class="btn primary wide" style="margin-top:14px" data-act="authLogin">'+(st.busy?'بيدخل…':'دخول')+'</button>'+
+    '<button class="btn ghost wide" style="margin-top:9px" data-act="authMode" data-id="owner">أول مرة؟ إنشاء حساب صاحب المحل</button>'+
+    '<div class="muted sm" style="margin-top:12px">لو النت مقطوع، الدخول بيشتغل بالاسم وكلمة السر المحفوظين على الجهاز.</div>'+
+  '</div>';
+}
+
 function save(){
   try{localStorage.setItem(KEY,JSON.stringify(db));noStore=false;}
   catch(e){noStore=true;toast('تعذّر الحفظ على هذا الجهاز — صدّر نسخة احتياطية');}
+  try{captureChanges();}catch(e){}
+  try{renderSyncChip();}catch(e){}
+  try{if(FB.user)flushSoon(1500);}catch(e){}
 }
 function load(){
-  const keys=[KEY,'salon_v2'];
+  const keys=[KEY];
   for(let i=0;i<keys.length;i++){
     try{
       const s=localStorage.getItem(keys[i]);
@@ -882,7 +1521,13 @@ function canTab(t){
   return p?can(p):false;
 }
 function logout(){
+  try{stopListeners();}catch(e){}
+  try{if(FB.auth&&FB.user)FB.auth.signOut();}catch(e){}
+  FB.user=null;FB.lastSync=0;
+  try{localStorage.removeItem(SESSION_KEY);}catch(e){}
+  AUTH.mode='login';AUTH.password='';AUTH.error='';AUTH.username='';
   session=null;loginPick=null;
+  device={branchId:null,at:Date.now()};
   ticket=[];tDisc=0;q='';cat='all';selEmp=null;
   expOff=0;repOff=0;cashMode='svc';method='كاش';
   tab='cashier';
@@ -1192,6 +1837,7 @@ function renderCore(keepScroll){
   document.getElementById('tbSub').textContent=setupMode?'':(
     (branchSel==='all'&&canManage())?'كل الفروع':branchName((!canManage()&&device.branchId)?device.branchId:branchSel)
   )+' · '+dLabel(Date.now());
+  renderSyncChip();
   document.querySelector('.tb-gear').style.display=(setupMode||!session||!can('settings'))?'none':'flex';
   const nav=document.getElementById('nav');
   if(setupMode){
@@ -1199,7 +1845,7 @@ function renderCore(keepScroll){
     nav.style.display='none';
     document.getElementById('tbar').innerHTML='';
     document.body.classList.remove('has-bar');
-    document.getElementById('screen').innerHTML=viewSetup();
+    document.getElementById('screen').innerHTML=viewAuth();
     return;
   }
   if(!session){
@@ -1207,7 +1853,7 @@ function renderCore(keepScroll){
     nav.style.display='none';
     document.getElementById('tbar').innerHTML='';
     document.body.classList.remove('has-bar');
-    document.getElementById('screen').innerHTML=viewLogin();
+    document.getElementById('screen').innerHTML=viewAuth();
     return;
   }
   nav.style.display='flex';
@@ -1240,7 +1886,7 @@ function currentBranch(){
 }
 function branchChips(withAll,eff){
   if(device&&!canManage()){
-    return '<div class="sec-title">الفرع</div><div class="lockrow"><span>'+esc(branchName(device.branchId))+'</span><span class="tag">مقفول على الجهاز</span></div>';
+    return '<div class="sec-title">الفرع</div><div class="lockrow"><span>'+esc(branchName(device.branchId))+'</span><span class="tag">حسب الحساب</span></div>';
   }
   if(!db.branches||db.branches.length<2)return '';
   const cur=eff||branchSel;
@@ -2125,7 +2771,7 @@ function settingsSheet(){
       '<div class="muted sm" style="margin-bottom:9px">عدّل أي جملة أو عنوان في البرنامج بنفسك، ولكل نص زر للرجوع إلى الأصل.</div>'+
       '<button class="btn primary wide" data-act="openTexts">تعديل نصوص البرنامج</button>'+
     '</div>'+
-    '<div class="muted sm" style="text-align:center;margin-top:14px">الإصدار 12 · فرعان + مخزون + مصاريف · يعمل دون إنترنت · الدرهم الإماراتي</div>'
+    '<div class="muted sm" style="text-align:center;margin-top:14px">الإصدار 14 · مزامنة Firebase · يعمل بدون إنترنت · الدرهم الإماراتي</div>'
   );
 }
 
@@ -2208,8 +2854,8 @@ function branchSheet(id){
   );
 }
 /* ============ device binding — local only, no network ============ */
-const DEV_KEY='salon_device_v3';
-const BACKUP_KEY='salon_backup_v3';
+const DEV_KEY='salon_device_v13trial';
+const BACKUP_KEY='salon_backup_v13trial';
 const COLLECTIONS=['branches','employees','services','tickets','expenses','ledger','products','stockmoves','users'];
 function loadDevice(){try{const s=localStorage.getItem(DEV_KEY);if(s)device=JSON.parse(s);}catch(e){}}
 function saveDevice(){try{localStorage.setItem(DEV_KEY,JSON.stringify(device));}catch(e){}}
@@ -2286,7 +2932,7 @@ function viewUsers(){
         const permTxt=u.isOwner?'كل الصلاحيات':(PERMS.filter(function(x){return u.perms&&u.perms[x[0]];}).map(function(x){return x[1];}).join(' · ')||'لا توجد صلاحيات');
         return '<div class="row"><div class="grow"><div class="t1">'+esc(u.name)+(u.isOwner?' <span class="pill">مالك</span>':'')+
           (u.active===false?' <span class="pill red">موقوف</span>':'')+'</div>'+
-          '<div class="t2">'+(u.branchId?esc(branchName(u.branchId)):'كل الفروع')+' · '+esc(permTxt)+'</div></div>'+
+          '<div class="t2">'+(u.username?('@'+esc(u.username)+' · '):'')+(u.branchId?esc(branchName(u.branchId)):'كل الفروع')+' · '+esc(permTxt)+'</div></div>'+
           '<button class="icon-btn" data-act="editUser" data-id="'+u.id+'">✎</button></div>';
       }).join(''):'<div class="empty">لا يوجد مستخدمون</div>')+
     '</div>'+
@@ -2305,8 +2951,9 @@ function userSheet(id){
     '<div class="field"><label>الفرع</label><select class="input" id="uBranch"><option value="">كل الفروع</option>'+
       db.branches.map(function(b){return '<option value="'+b.id+'" '+((u&&u.branchId===b.id)?'selected':'')+'>'+esc(b.name)+'</option>';}).join('')+
     '</select></div>'+
-    '<div class="field"><label>'+(u?'كود جديد (اتركه فارغًا إن لم ترغب في تغييره)':'كود الدخول (4-6 أرقام)')+'</label>'+
-      '<input class="input" id="uPin" type="password" inputmode="numeric" maxlength="6"></div>'+
+(u?'<div class="field"><label>اسم المستخدم</label><input class="input" id="uUser" dir="ltr" value="'+esc(u.username||'')+'" readonly></div>'
+      :'<div class="field"><label>اسم المستخدم (إنجليزي، 3-20)</label><input class="input" id="uUser" dir="ltr" placeholder="sara"></div>'+
+       '<div class="field"><label>كلمة السر (6 حروف على الأقل)</label><input class="input" id="uPw" type="password"></div>')+
     (isOwnerRow
       ? '<div class="muted sm" style="margin-top:6px">صاحب المحل يملك كل الصلاحيات دائمًا، ولا يمكن إلغاؤها أو إيقاف حسابه.</div>'
       : '<div class="sec-title" style="margin-top:14px">الصلاحيات</div>'+
@@ -2403,6 +3050,10 @@ document.addEventListener('input',function(ev){
   if(ev.target&&ev.target.id==='setupOwner')setup.ownerName=ev.target.value;
   if(ev.target&&ev.target.id==='setupPin')setup.pin=ev.target.value.replace(/[^0-9]/g,'');
   if(ev.target&&ev.target.id==='setupPin2')setup.pin2=ev.target.value.replace(/[^0-9]/g,'');
+  if(ev.target&&ev.target.id==='authUser')AUTH.username=ev.target.value;
+  if(ev.target&&ev.target.id==='authPw')AUTH.password=ev.target.value;
+  if(ev.target&&ev.target.id==='authPw2')AUTH.pw2=ev.target.value;
+  if(ev.target&&ev.target.id==='authName')AUTH.name=ev.target.value;
   if(ev.target&&ev.target.id==='invQ'){invQ=ev.target.value;const box=document.getElementById('invList');if(box)box.innerHTML=invRows();}
   if(ev.target&&ev.target.id==='txq'){txq=ev.target.value;txEdit=-1;txRenderList();}
 });
@@ -2421,6 +3072,14 @@ document.addEventListener('click',function(ev){
   if(act==='setupStart'){setupStart();return;}
 
   if(act==='closeSheet'){closeSheet();return;}
+  if(act==='syncSheet'){syncSheet();return;}
+  if(act==='authMode'){AUTH.mode=(id==='owner'?'owner':'login');AUTH.error='';render();return;}
+  if(act==='authLogin'){doAuthLogin();return;}
+  if(act==='authCreateOwner'){doCreateOwner();return;}
+  if(act==='syncNow'){flushNow().then(function(ok){toast(ok?'تمت المزامنة':'لسه فيه حاجة مستنية');syncSheet();});return;}
+  if(act==='syncSeed'){askConfirm('ارفع بيانات الجهاز؟','هيترفع كل اللي على الجهاز للسيرفر مرة واحدة: الفواتير والمصاريف والخدمات والمستخدمين. اللي موجود على السيرفر بنفس الرقم مش هيتكرر.',function(){seedLocalToServer();});return;}
+  if(act==='syncRetry'){syncRetry(id);toast('رجعت للطابور');renderSyncChip();syncSheet();return;}
+  if(act==='syncDismiss'){syncDismiss(id);renderSyncChip();syncSheet();return;}
   if(act==='settings'){settingsSheet();return;}
   if(act==='toggleSide'){document.body.classList.toggle('side-open');return;}
   if(act==='printTicket'){doPrint(id,el.dataset.mode,false);return;}
@@ -2843,7 +3502,8 @@ document.addEventListener('click',function(ev){
     const nm=((document.getElementById('uName')||{}).value||'').trim();
     const brEl=document.getElementById('uBranch');
     const br=brEl?brEl.value:'';
-    const pin=((document.getElementById('uPin')||{}).value||'').trim();
+    const un=((document.getElementById('uUser')||{}).value||'').trim();
+    const pw=((document.getElementById('uPw')||{}).value||'').trim();
     if(!nm){toast('اكتب الاسم');return;}
     const u=id?userById(id):null;
     const perms={};
@@ -2852,18 +3512,14 @@ document.addEventListener('click',function(ev){
       if(u.isOwner){
         updRec('users',u.id,{name:nm,branchId:br||null});
       }else{
-        if(pin&&!/^[0-9]{4,6}$/.test(pin)){toast('الكود 4-6 أرقام');return;}
         updRec('users',u.id,{name:nm,branchId:br||null,perms:perms});
-        if(pin){const uu=userById(u.id);setUserPin(uu,pin);uu.updatedAt=Date.now();save();}
       }
-    }else{
-      if(!/^[0-9]{4,6}$/.test(pin)){toast('كود الدخول 4-6 أرقام');return;}
-      const nu={name:nm,branchId:br||null,perms:perms,isOwner:false,active:true,createdAt:Date.now()};
-      setUserPin(nu,pin);
-      addRec('users',nu);
+      closeSheet();render();toast('تم الحفظ');
+      return;
     }
-    if(session&&session.id===id)session=userById(id);
-    closeSheet();render();toast('تم الحفظ');
+    createAccount(nm,un,pw,false,br||null,perms).then(function(ok){
+      if(ok){closeSheet();render();}
+    });
     return;
   }
   if(act==='delUser'){
@@ -3143,6 +3799,18 @@ function payMethodsFor(byMethod){
   });
   return out;
 }
+/* v13: تثبيت كود الفرع (B1/B2) مرة واحدة عشان ترقيم الفواتير ما يتغيّرش لو الاسم اتغيّر.
+   الكود بيتحسب من نفس القواعد القديمة، فأرقام الفواتير الحالية ما بتتأثرش. */
+function fixBranchCodesV13(){
+  var changed=false;
+  (db.branches||[]).forEach(function(b){
+    if(!b||b.code)return;
+    var pre=branchCode(b.id);
+    if(!pre)return;
+    b.code=pre;b.updatedAt=Date.now();changed=true;
+  });
+  return changed;
+}
 function migrateDb(){
   if(!db.config){
     db.config={salon:((db.salon&&db.salon!=='صالون'&&db.salon!=='صالون روزا')?db.salon:DEFAULT_SALON),cats:(db.cats&&db.cats.length?db.cats:SEED_CATS.slice()),updatedAt:Date.now()};
@@ -3177,6 +3845,7 @@ function migrateDb(){
     db.tickets.forEach(function(t){if(!t.branchId)t.branchId='b1';});
     db.expenses.forEach(function(x){if(!x.branchId)x.branchId='b1';});
   }
+  if(!db.fix13){var __c3=false;try{__c3=fixBranchCodesV13();}catch(e){}db.fix13=true;if(__c3){try{save();}catch(e){}}}
   db.v=3;
 }
 (function init(){
@@ -3184,12 +3853,15 @@ function migrateDb(){
   loadDevice();
   if(!load()){db=buildSample();save();}
   migrateDb();
-  const h=(location.hash||'').replace('#','');
-  if(TABS.some(function(t){return t[0]===h;})&&canTab(h))tab=h;
+  syncBaseline();
+  device=device||{branchId:null,at:Date.now()};
   if(device&&device.branchId)branchSel=device.branchId;
   else if(db.branches&&db.branches.length)branchSel=db.branches[0].id;
   selEmp=null;
+  try{FB.lastSync=parseInt(localStorage.getItem('salon_lastsync_v14')||'0',10)||0;}catch(e){}
+  AUTH.mode='login';
   render();
+  bootOnline();
 })();
 
 </script>
