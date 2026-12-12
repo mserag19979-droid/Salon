@@ -610,7 +610,7 @@ const FB_CONFIG={
   appId:"1:992202843218:web:086c31cfa8d6dfaacbeb8b"
 };
 const FB_VER='10.12.5';
-const APP_VER='17';
+const APP_VER='20';
 function fbConfigured(){return !!(FB_CONFIG.apiKey&&FB_CONFIG.projectId);}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -918,10 +918,32 @@ function stopListeners(){
 /* ---- قراءة لحظية من السيرفر ---- */
 /* آخر صورة جاية من السيرفر لمجموعة المستخدمين: عشان نعرف الصف اللي على الجهاز بس */
 var SRV={users:{},usersReady:false};
-function srvUsersFromSnap(snap){
+function srvUsersFromSnap(snap,live){
   var m={};
   try{snap.forEach(function(d){m[String(d.id)]=1;});}catch(e){return false;}
-  SRV.users=m;SRV.usersReady=true;return true;
+  SRV.users=m;SRV.usersReady=true;SRV.usersLive=!!live;SRV.at=Date.now();return true;
+}
+/* صف مكرر بنفس المعرّف على الجهاز: بنسيب صف واحد لكل معرّف (الأحدث) */
+function dedupeUsers(){
+  var seen={},out=[],changed=false;
+  (db.users||[]).forEach(function(u){
+    if(!u)return;
+    var k=String(u.id);
+    if(!seen[k]){seen[k]=u;out.push(u);return;}
+    if(hasPending('users',k)){out.push(u);return;}
+    changed=true;
+    var i=out.indexOf(seen[k]);
+    if(i>=0&&Number(u.updatedAt||0)>Number(seen[k].updatedAt||0)){out[i]=u;seen[k]=u;}
+  });
+  if(changed){db.users=out;}
+  return changed;
+}
+/* قراءة مباشرة من السيرفر عند فتح شاشة المستخدمين */
+function refreshServerUsers(){
+  if(!session||!session.isOwner||!FB.ready||!FB.db)return;
+  FB.db.collection('users').get().then(function(snap){
+    if(srvUsersFromSnap(snap,true))render();
+  }).catch(function(){});
 }
 function pruneCol(col,snap){
   var ids={};
@@ -980,7 +1002,10 @@ function listenCol(col){
     applyingRemote=false;
     if(firstSnap){
       firstSnap=false;
-      if(col==='users'&&session&&session.isOwner&&pruneCol(col,snap))save();
+      if(col==='users'&&session&&session.isOwner){
+        var chg=dedupeUsers();
+        if(pruneCol(col,snap)||chg){resyncSnapshot('users');save();}
+      }
       if(col==='tickets'&&session&&session.isOwner&&pruneTickets(snap)){resyncSnapshot('tickets');save();}
     }
     if(col==='employees'&&session&&session.isOwner&&migrateWagesV15())save();
@@ -3062,25 +3087,38 @@ function viewLogin(){
   '</div>';
 }
 function viewUsers(){
-  const list=usersList().slice().sort(function(a,b){return (b.isOwner?1:0)-(a.isOwner?1:0);});
-  const localOnly=list.filter(function(u){return SRV.usersReady&&!SRV.users[u.id];}).length;
+  const all=usersList();
+  const rows=all.map(function(u,i){return {u:u,i:i};}).sort(function(a,b){return ((b.u.isOwner?1:0)-(a.u.isOwner?1:0));});
+  const idCount={},seen={};
+  rows.forEach(function(r){var k=String(r.u.id);idCount[k]=(idCount[k]||0)+1;});
+  const localOnly=rows.filter(function(r){return SRV.usersReady&&!SRV.users[r.u.id];}).length;
   const srvCount=SRV.usersReady?Object.keys(SRV.users).length:null;
-  return '<div class="page-head"><h1>المستخدمين</h1><span class="tag">'+list.filter(function(u){return u.deleted!==true;}).length+'</span></div>'+
+  return '<div class="page-head"><h1>المستخدمين</h1><span class="tag">'+all.filter(function(u){return u.deleted!==true;}).length+'</span></div>'+
     '<div class="card"><div class="card-h">المستخدمين <button class="btn small primary" data-act="newUser">+ مستخدم</button>'+
       (isOwner()?'<button class="btn small ghost" data-act="checkUsers" style="margin-right:6px">فحص السيرفر</button>':'')+'</div>'+
-      (isOwner()?'<div class="hint">على السيرفر: '+(srvCount===null?'—':srvCount)+' · على هذا الجهاز: '+list.length+
-        (localOnly?('<br>'+localOnly+' مستخدم موجود على هذا الجهاز فقط (مش على السيرفر)، وعليهم علامة «على هذا الجهاز فقط» — تقدر تحذفهم بزر السلة من غير ما يتأثر السيرفر.'):'')+
+      (isOwner()?'<div class="hint">على السيرفر: '+(srvCount===null?'—':srvCount)+(SRV.usersReady?(SRV.usersLive?' (قراءة مباشرة)':' (آخر قراءة)'):'')+
+        ' · على هذا الجهاز: '+all.length+
+        (localOnly?('<br>'+localOnly+' مستخدم موجود على هذا الجهاز فقط (مش على السيرفر)، وعليهم علامة «على هذا الجهاز فقط» — تقدر تحذفهم بزر «حذف من الجهاز» من غير ما يتأثر السيرفر.'):'')+
         '</div>':'')+
-      (list.length?list.map(function(u){
+      (rows.length?rows.map(function(r){
+        const u=r.u;
         const permTxt=u.isOwner?'كل الصلاحيات':(PERMS.filter(function(x){return u.perms&&u.perms[x[0]];}).map(function(x){return x[1];}).join(' · ')||'لا توجد صلاحيات');
-        const loc=SRV.usersReady&&!SRV.users[u.id];
-        return '<div class="row"><div class="grow"><div class="t1">'+esc(u.name)+(u.isOwner?' <span class="pill">مالك</span>':'')+
+        const k=String(u.id);
+        const onSrv=SRV.usersReady&&!!SRV.users[k];
+        const dup=idCount[k]>1;
+        seen[k]=1;
+        const loc=SRV.usersReady&&!onSrv;
+        const canDrop=isOwner()&&(loc||dup);
+        return '<div class="row"><div class="grow">'+
+          '<div style="font-size:14px;font-weight:600;line-height:2;white-space:normal">'+esc(u.name)+(u.isOwner?' <span class="pill">مالك</span>':'')+
           (u.active===false?' <span class="pill red">موقوف</span>':'')+
           (u.deleted===true?' <span class="pill red">محذوف</span>':'')+
-          (loc?' <span class="pill" style="background:#fef3c7;color:#92400e">على هذا الجهاز فقط</span>':'')+'</div>'+
-          '<div class="t2">'+(u.username?('@'+esc(u.username)+' · '):'')+(u.branchId?esc(branchName(u.branchId)):'كل الفروع')+' · '+esc(permTxt)+'</div></div>'+
-          (loc&&isOwner()?'<button class="icon-btn" data-act="dropLocalUser" data-id="'+u.id+'" title="حذف من الجهاز">🗑</button>':'')+
-          '<button class="icon-btn" data-act="editUser" data-id="'+u.id+'">✎</button></div>';
+          (loc?' <span class="pill" style="background:#fef3c7;color:#92400e">على هذا الجهاز فقط</span>':'')+
+          (dup?' <span class="pill" style="background:#fee2e2;color:#991b1b">مكرر على الجهاز</span>':'')+'</div>'+
+          '<div class="t2">'+(u.username?('@'+esc(u.username)+' · '):'')+(u.branchId?esc(branchName(u.branchId)):'كل الفروع')+' · '+esc(permTxt)+
+            (isOwner()?' <span style="opacity:.4;font-size:10px" dir="ltr">#'+esc(k.slice(0,6))+'</span>':'')+'</div>'+
+          (canDrop?'<button class="btn small danger" style="margin-top:7px" data-act="dropLocalUser" data-id="'+r.i+'">حذف من الجهاز</button>':'')+
+          '</div><button class="icon-btn" data-act="editUser" data-id="'+u.id+'">✎</button></div>';
       }).join(''):'<div class="empty">لا يوجد مستخدمون</div>')+
     '</div>'+
     '<div class="card"><div class="card-h">ما تفتحه كل صلاحية</div>'+
@@ -3248,7 +3286,9 @@ document.addEventListener('click',function(ev){
   if(act==='tab'){
     try{closeSheet();}catch(e){}
     document.body.classList.remove('side-open');
-    tab=el.dataset.tab;q='';cat='all';window.scrollTo(0,0);history.replaceState(null,'','#'+tab);render();return;
+    tab=el.dataset.tab;q='';cat='all';window.scrollTo(0,0);history.replaceState(null,'','#'+tab);
+    if(tab==='users'&&session&&session.isOwner){try{refreshServerUsers();}catch(e){}}
+    render();return;
   }
   if(act==='selBranch'){
     if(!canManage()){toast('هذا الجهاز مرتبط بـ '+branchName(device.branchId));return;}
@@ -3703,11 +3743,15 @@ document.addEventListener('click',function(ev){
     return;
   }
   if(act==='dropLocalUser'){
-    const u=userById(id);
+    var _idx=Number(id);
+    if(!(_idx>=0)||_idx>=(db.users||[]).length)return;
+    var u=db.users[_idx];
     if(!u||!session||!session.isOwner)return;
-    if(id===session.id){toast('ما ينفعش تحذف حسابك أنت');return;}
-    if(SRV.users[u.id]){toast('المستخدم موجود على السيرفر، استخدم «مسح المستخدم»');return;}
-    db.users=(db.users||[]).filter(function(x){return x.id!==id;});
+    if(String(u.id)===String(session.id)){toast('ما ينفعش تحذف حسابك أنت');return;}
+    var dupN=(db.users||[]).filter(function(x){return x&&String(x.id)===String(u.id);}).length;
+    if(dupN===1&&SRV.users[String(u.id)]){toast('المستخدم موجود على السيرفر، استخدم «مسح المستخدم»');return;}
+    if(hasPending('users',String(u.id))&&dupN===1){toast('عليه تعديلات لسه ما اترفعتش، جرّب بعد المزامنة');return;}
+    db.users.splice(_idx,1);
     resyncSnapshot('users');
     save();closeSheet();render();
     toast('تم حذفه من هذا الجهاز');
@@ -3718,7 +3762,8 @@ document.addEventListener('click',function(ev){
     if(!FB.ready||!FB.db){toast('لازم تكون متصل بالسيرفر');return;}
     toast('جارٍ الفحص…');
     FB.db.collection('users').get().then(function(snap){
-      srvUsersFromSnap(snap);
+      srvUsersFromSnap(snap,true);
+      dedupeUsers();
       var before=(db.users||[]).length;
       db.users=(db.users||[]).filter(function(u){return u&&(SRV.users[u.id]||hasPending('users',u.id));});
       var dropped=before-db.users.length;
