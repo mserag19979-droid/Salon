@@ -610,7 +610,7 @@ const FB_CONFIG={
   appId:"1:992202843218:web:086c31cfa8d6dfaacbeb8b"
 };
 const FB_VER='10.12.5';
-const APP_VER='16f';
+const APP_VER='17';
 function fbConfigured(){return !!(FB_CONFIG.apiKey&&FB_CONFIG.projectId);}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -916,6 +916,13 @@ function stopListeners(){
   FB.listeners=[];
 }
 /* ---- قراءة لحظية من السيرفر ---- */
+/* آخر صورة جاية من السيرفر لمجموعة المستخدمين: عشان نعرف الصف اللي على الجهاز بس */
+var SRV={users:{},usersReady:false};
+function srvUsersFromSnap(snap){
+  var m={};
+  try{snap.forEach(function(d){m[String(d.id)]=1;});}catch(e){return false;}
+  SRV.users=m;SRV.usersReady=true;return true;
+}
 function pruneCol(col,snap){
   var ids={};
   try{snap.forEach(function(d){ids[d.id]=1;});}catch(e){return false;}
@@ -942,6 +949,7 @@ function listenCol(col){
   if(session&&!session.isOwner&&BRANCHED[col]&&session.branchId)ref=ref.where('branchId','==',session.branchId);
   var un=ref.onSnapshot(function(snap){
     if(!snap)return;
+    if(col==='users'){try{srvUsersFromSnap(snap);}catch(e){}}
     applyingRemote=true;
     try{
       snap.docChanges().forEach(function(ch){
@@ -3055,14 +3063,23 @@ function viewLogin(){
 }
 function viewUsers(){
   const list=usersList().slice().sort(function(a,b){return (b.isOwner?1:0)-(a.isOwner?1:0);});
+  const localOnly=list.filter(function(u){return SRV.usersReady&&!SRV.users[u.id];}).length;
+  const srvCount=SRV.usersReady?Object.keys(SRV.users).length:null;
   return '<div class="page-head"><h1>المستخدمين</h1><span class="tag">'+list.filter(function(u){return u.deleted!==true;}).length+'</span></div>'+
-    '<div class="card"><div class="card-h">المستخدمين <button class="btn small primary" data-act="newUser">+ مستخدم</button></div>'+
+    '<div class="card"><div class="card-h">المستخدمين <button class="btn small primary" data-act="newUser">+ مستخدم</button>'+
+      (isOwner()?'<button class="btn small ghost" data-act="checkUsers" style="margin-right:6px">فحص السيرفر</button>':'')+'</div>'+
+      (isOwner()?'<div class="hint">على السيرفر: '+(srvCount===null?'—':srvCount)+' · على هذا الجهاز: '+list.length+
+        (localOnly?('<br>'+localOnly+' مستخدم موجود على هذا الجهاز فقط (مش على السيرفر)، وعليهم علامة «على هذا الجهاز فقط» — تقدر تحذفهم بزر السلة من غير ما يتأثر السيرفر.'):'')+
+        '</div>':'')+
       (list.length?list.map(function(u){
         const permTxt=u.isOwner?'كل الصلاحيات':(PERMS.filter(function(x){return u.perms&&u.perms[x[0]];}).map(function(x){return x[1];}).join(' · ')||'لا توجد صلاحيات');
+        const loc=SRV.usersReady&&!SRV.users[u.id];
         return '<div class="row"><div class="grow"><div class="t1">'+esc(u.name)+(u.isOwner?' <span class="pill">مالك</span>':'')+
           (u.active===false?' <span class="pill red">موقوف</span>':'')+
-          (u.deleted===true?' <span class="pill red">محذوف</span>':'')+'</div>'+
+          (u.deleted===true?' <span class="pill red">محذوف</span>':'')+
+          (loc?' <span class="pill" style="background:#fef3c7;color:#92400e">على هذا الجهاز فقط</span>':'')+'</div>'+
           '<div class="t2">'+(u.username?('@'+esc(u.username)+' · '):'')+(u.branchId?esc(branchName(u.branchId)):'كل الفروع')+' · '+esc(permTxt)+'</div></div>'+
+          (loc&&isOwner()?'<button class="icon-btn" data-act="dropLocalUser" data-id="'+u.id+'" title="حذف من الجهاز">🗑</button>':'')+
           '<button class="icon-btn" data-act="editUser" data-id="'+u.id+'">✎</button></div>';
       }).join(''):'<div class="empty">لا يوجد مستخدمون</div>')+
     '</div>'+
@@ -3092,6 +3109,9 @@ function userSheet(id){
             (perms[x[0]]?'checked':'')+' style="width:20px;height:20px"></div>';
         }).join(''))+
     '<button class="btn primary wide" style="margin-top:12px" data-act="saveUser" data-id="'+(u?u.id:'')+'">حفظ</button>'+
+    (u&&isOwner()&&SRV.usersReady&&!SRV.users[u.id]
+      ? '<button class="btn ghost wide" style="margin-top:9px" data-act="dropLocalUser" data-id="'+u.id+'">حذف من الجهاز</button>'
+      : '')+
     (u&&!isOwnerRow
       ? '<button class="btn ghost wide" style="margin-top:9px" data-act="toggleUserActive" data-id="'+u.id+'">'+(u.active===false?'تفعيل الحساب':'إيقاف الحساب')+'</button>'+
         '<button class="btn danger wide" style="margin-top:9px" data-act="delUser" data-id="'+u.id+'">مسح المستخدم</button>'
@@ -3680,6 +3700,31 @@ document.addEventListener('click',function(ev){
         updRec('users',id,{active:false,deleted:true});
         closeSheet();render();toast('تم إيقاف الحساب');
       });
+    return;
+  }
+  if(act==='dropLocalUser'){
+    const u=userById(id);
+    if(!u||!session||!session.isOwner)return;
+    if(id===session.id){toast('ما ينفعش تحذف حسابك أنت');return;}
+    if(SRV.users[u.id]){toast('المستخدم موجود على السيرفر، استخدم «مسح المستخدم»');return;}
+    db.users=(db.users||[]).filter(function(x){return x.id!==id;});
+    resyncSnapshot('users');
+    save();closeSheet();render();
+    toast('تم حذفه من هذا الجهاز');
+    return;
+  }
+  if(act==='checkUsers'){
+    if(!session||!session.isOwner)return;
+    if(!FB.ready||!FB.db){toast('لازم تكون متصل بالسيرفر');return;}
+    toast('جارٍ الفحص…');
+    FB.db.collection('users').get().then(function(snap){
+      srvUsersFromSnap(snap);
+      var before=(db.users||[]).length;
+      db.users=(db.users||[]).filter(function(u){return u&&(SRV.users[u.id]||hasPending('users',u.id));});
+      var dropped=before-db.users.length;
+      resyncSnapshot('users');save();render();
+      toast(dropped?('تم حذف '+dropped+' من هذا الجهاز'):'كله موجود على السيرفر');
+    }).catch(function(){toast('تعذّر الفحص، تأكد من الاتصال');});
     return;
   }
   if(act==='toggleUserActive'){
