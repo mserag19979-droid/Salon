@@ -610,7 +610,7 @@ const FB_CONFIG={
   appId:"1:992202843218:web:086c31cfa8d6dfaacbeb8b"
 };
 const FB_VER='10.12.5';
-const APP_VER='16e';
+const APP_VER='16f';
 function fbConfigured(){return !!(FB_CONFIG.apiKey&&FB_CONFIG.projectId);}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -713,6 +713,7 @@ function _stamp(rec){return String((rec&&rec.updatedAt)||0);}
 function captureChanges(){
   if(!SYNC_READY)return;
   if(applyingRemote)return;
+  rememberTicketNos();
   var prev=_lsGet(SNAP_KEY),cur={},firstRun=!prev;
   COLLECTIONS.forEach(function(col){
     var map={},list={};
@@ -722,7 +723,12 @@ function captureChanges(){
     if(db.sample&&col==='wages')return;
     var pm=prev[col]||{};
     Object.keys(map).forEach(function(id){if(map[id]!==pm[id])enqueueWrite(col,id,'set',list[id]);});
-    Object.keys(pm).forEach(function(id){if(!(id in map))enqueueWrite(col,id,'delete',null);});
+    Object.keys(pm).forEach(function(id){
+      if(id in map)return;
+      var dl=null;
+      if(col==='tickets'){var tm=ticketNos();dl={id:id,no:tm[id]||null};}
+      enqueueWrite(col,id,'delete',dl);
+    });
   });
   var ch=_stamp(db.config||{});
   if(!firstRun&&prev.__config!==ch)enqueueConfig();
@@ -835,6 +841,15 @@ function normUser(u){return String(u==null?'':u).trim().toLowerCase();}
 function emailFor(u){return normUser(u)+'@'+AUTH_DOMAIN;}
 function userOk(u){return /^[a-z0-9._-]{3,20}$/.test(normUser(u));}
 function docIdFor(e){return e.col==='tickets'?String((e.data&&e.data.no)||e.id):String(e.id);}
+/* خريطة رقم الفاتورة: بنحفظ رقم الفاتورة لكل معرّف محلي، عشان المسح يوصل للمستند الصح على السيرفر */
+var TNO_KEY='salon_ticketnos_v1';
+function ticketNos(){var m=_lsGet(TNO_KEY);return (m&&typeof m==='object')?m:{};}
+function rememberTicketNos(){
+  var m=ticketNos(),ch=false;
+  (db.tickets||[]).forEach(function(t){if(t&&t.id&&t.no&&m[t.id]!==String(t.no)){m[t.id]=String(t.no);ch=true;}});
+  if(ch)_lsSet(TNO_KEY,m);
+  return m;
+}
 function configPayload(){
   var c=JSON.parse(JSON.stringify(db.config||{}));
   delete c.logo;delete c.recovery;
@@ -909,6 +924,18 @@ function pruneCol(col,snap){
   if(keep.length!==before){db[col]=keep;return true;}
   return false;
 }
+function pruneTickets(snap){
+  var nos={};
+  try{snap.forEach(function(d){nos[String(d.id)]=1;});}catch(e){return false;}
+  var before=(db.tickets||[]).length;
+  var keep=(db.tickets||[]).filter(function(r){
+    if(!r)return false;
+    var n=String(r.no||'');
+    return nos[n]||hasPending('tickets',n)||isDemoTicket(r);
+  });
+  if(keep.length!==before){db.tickets=keep;return true;}
+  return false;
+}
 function listenCol(col){
   var ref=FB.db.collection(col);
   var firstSnap=true;
@@ -946,6 +973,7 @@ function listenCol(col){
     if(firstSnap){
       firstSnap=false;
       if(col==='users'&&session&&session.isOwner&&pruneCol(col,snap))save();
+      if(col==='tickets'&&session&&session.isOwner&&pruneTickets(snap)){resyncSnapshot('tickets');save();}
     }
     if(col==='employees'&&session&&session.isOwner&&migrateWagesV15())save();
     render();
@@ -2979,6 +3007,7 @@ function updRec(kind,id,patch){
 function delRec(kind,id){
   const r=(db[kind]||[]).find(x=>x.id===id);
   if(!r)return false;
+  if(kind==='tickets'&&r.no){var _m=ticketNos();_m[id]=String(r.no);_lsSet(TNO_KEY,_m);}
   db[kind]=db[kind].filter(x=>x.id!==id);
   save();
   return true;
