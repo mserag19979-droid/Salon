@@ -610,7 +610,7 @@ const FB_CONFIG={
   appId:"1:992202843218:web:086c31cfa8d6dfaacbeb8b"
 };
 const FB_VER='10.12.5';
-const APP_VER='16c';
+const APP_VER='16d';
 function fbConfigured(){return !!(FB_CONFIG.apiKey&&FB_CONFIG.projectId);}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -2756,6 +2756,11 @@ function doPrint(id,mode,dry){
 }
 
 /* ============ settings ============ */
+function scopeLabel(){
+  if(session&&!session.isOwner)return branchName(session.branchId);
+  if(device&&device.branchId)return branchName(device.branchId)+' · كل الفروع متاحة';
+  return 'كل الفروع';
+}
 function settingsSheet(){
   const cfg=db.config||{};
   const isCashier=!canManage();
@@ -2788,7 +2793,7 @@ function settingsSheet(){
     '<div class="card" style="box-shadow:none;background:#fbf8fa;margin-bottom:12px">'+
       '<div class="card-h">الأمان والدخول</div>'+
       '<div class="kv"><span>المستخدم الحالي</span><b>'+esc(session?session.name:'—')+(session&&session.isOwner?' · مالك':'')+'</b></div>'+
-      '<div class="kv"><span>الفرع</span><b>'+esc(branchName(device.branchId))+'</b></div>'+
+      '<div class="kv"><span>الفرع</span><b>'+esc(scopeLabel())+'</b></div>'+
       '<div class="kv"><span>صلاحياتك</span><b>'+(isOwner()?'كل الصلاحيات':(PERMS.filter(function(x){return can(x[0]);}).map(function(x){return x[1];}).join(' · ')||'—'))+'</b></div>'+
       '<div class="two" style="margin-top:10px">'+
         (can('users')?'<button class="btn ghost" data-act="tab" data-tab="users">إدارة المستخدمين</button>':'')+
@@ -3177,7 +3182,11 @@ document.addEventListener('click',function(ev){
     return;
   }
 
-  if(act==='tab'){document.body.classList.remove('side-open');tab=el.dataset.tab;q='';cat='all';window.scrollTo(0,0);history.replaceState(null,'','#'+tab);render();return;}
+  if(act==='tab'){
+    try{closeSheet();}catch(e){}
+    document.body.classList.remove('side-open');
+    tab=el.dataset.tab;q='';cat='all';window.scrollTo(0,0);history.replaceState(null,'','#'+tab);render();return;
+  }
   if(act==='selBranch'){
     if(!canManage()){toast('هذا الجهاز مرتبط بـ '+branchName(device.branchId));return;}
     if(tab==='cashier'&&ticket.length&&id!=='all'&&id!==currentBranch()){
