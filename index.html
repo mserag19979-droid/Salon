@@ -610,7 +610,7 @@ const FB_CONFIG={
   appId:"1:992202843218:web:086c31cfa8d6dfaacbeb8b"
 };
 const FB_VER='10.12.5';
-const APP_VER='16d';
+const APP_VER='16e';
 function fbConfigured(){return !!(FB_CONFIG.apiKey&&FB_CONFIG.projectId);}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -901,8 +901,17 @@ function stopListeners(){
   FB.listeners=[];
 }
 /* ---- قراءة لحظية من السيرفر ---- */
+function pruneCol(col,snap){
+  var ids={};
+  try{snap.forEach(function(d){ids[d.id]=1;});}catch(e){return false;}
+  var before=(db[col]||[]).length;
+  var keep=(db[col]||[]).filter(function(r){return r&&(ids[r.id]||hasPending(col,r.id));});
+  if(keep.length!==before){db[col]=keep;return true;}
+  return false;
+}
 function listenCol(col){
   var ref=FB.db.collection(col);
+  var firstSnap=true;
   if(session&&!session.isOwner&&BRANCHED[col]&&session.branchId)ref=ref.where('branchId','==',session.branchId);
   var un=ref.onSnapshot(function(snap){
     if(!snap)return;
@@ -934,6 +943,10 @@ function listenCol(col){
       save();
     }catch(e){}
     applyingRemote=false;
+    if(firstSnap){
+      firstSnap=false;
+      if(col==='users'&&session&&session.isOwner&&pruneCol(col,snap))save();
+    }
     if(col==='employees'&&session&&session.isOwner&&migrateWagesV15())save();
     render();
   },function(err){FB.failed='listen:'+col;});
@@ -2794,6 +2807,7 @@ function settingsSheet(){
       '<div class="card-h">الأمان والدخول</div>'+
       '<div class="kv"><span>المستخدم الحالي</span><b>'+esc(session?session.name:'—')+(session&&session.isOwner?' · مالك':'')+'</b></div>'+
       '<div class="kv"><span>الفرع</span><b>'+esc(scopeLabel())+'</b></div>'+
+      '<div class="kv"><span>الإصدار</span><b dir="ltr">'+APP_VER+'</b></div>'+
       '<div class="kv"><span>صلاحياتك</span><b>'+(isOwner()?'كل الصلاحيات':(PERMS.filter(function(x){return can(x[0]);}).map(function(x){return x[1];}).join(' · ')||'—'))+'</b></div>'+
       '<div class="two" style="margin-top:10px">'+
         (can('users')?'<button class="btn ghost" data-act="tab" data-tab="users">إدارة المستخدمين</button>':'')+
