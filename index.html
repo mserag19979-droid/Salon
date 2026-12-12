@@ -14,8 +14,8 @@
 <meta name="theme-color" content="#5d2549"/>
 <title>حسابات الصالون</title>
 <style>
-html{overflow-x:hidden;overscroll-behavior-y:contain}
-body{overflow-x:hidden;overscroll-behavior-y:contain}
+html{overscroll-behavior-y:contain}
+@supports (overflow-x:clip){body{overflow-x:clip}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{
   --plum:#6d2e57; --plum-d:#4d1f3f; --plum-l:#8b3d70; --plum-soft:#f7edf3;
@@ -610,7 +610,7 @@ const FB_CONFIG={
   appId:"1:992202843218:web:086c31cfa8d6dfaacbeb8b"
 };
 const FB_VER='10.12.5';
-const APP_VER='16b';
+const APP_VER='16c';
 function fbConfigured(){return !!(FB_CONFIG.apiKey&&FB_CONFIG.projectId);}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
